@@ -401,6 +401,111 @@ def evaluate_alpha_across_suite(
     return agg, per_image_rows
 
 
+def _evaluate_split_streaming(
+    project_root: Path,
+    selected_alpha: np.ndarray,
+    image_names: list[str],
+    suites: dict[str, tuple[AttackSpec, ...]],
+    payload: WatermarkPayload,
+    compute_far: bool = False,
+    threshold_pnc: float = 0.50,
+    n_forged_per_image: int = 5,
+) -> tuple[dict[str, float], list[dict[str, object]]]:
+    """Stream-evaluate an alpha vector over images & attack suites, computing recovery, detection, FRR, FAR."""
+    img_dir = project_root / "data" / "chestxray14" / "images"
+    a_dict = alpha_vec_to_dict(selected_alpha)
+    psnrs, ssims, pncs_c, uncs_c, bers_c = [], [], [], [], []
+    per_att_pnc: dict[str, list[float]] = {}
+    per_att_ber: dict[str, list[float]] = {}
+    per_img_rows: list[dict[str, object]] = []
+    forged_accepts = 0
+    forged_total = 0
+
+    forged_payloads: list[WatermarkPayload] = []
+    if compute_far:
+        for k_idx in range(n_forged_per_image):
+            fw = generate_binary_watermark(payload.w_bin.shape, seed=7000 + k_idx)
+            forged_payloads.append(prepare_watermark_payload(fw, subband_shape=payload.w_exp.shape, scale=payload.scale))
+
+    wm_h, _ = payload.w_bin.shape
+    sub_h, _ = payload.w_exp.shape
+    b_size = payload.block_size
+    m_pool = np.zeros((wm_h, sub_h), dtype=np.float64)
+    for r in range(wm_h):
+        m_pool[r, b_size * r : b_size * (r + 1)] = 1.0 / float(b_size)
+
+    for idx, name in enumerate(image_names):
+        img = load_grayscale_image(img_dir / name)
+        ref = precompute_host_svd(img)
+        agg, rows = evaluate_alpha_across_suite(
+            selected_alpha, [(name, img, ref)], payload, suites, fusion_method="equal", attack_seed=42 + idx * 100
+        )
+        psnrs.append(float(agg["psnr_mean"]))
+        ssims.append(float(agg["ssim_mean"]))
+        pncs_c.append(float(agg["pnc_clean"]))
+        uncs_c.append(float(agg["unc_clean"]))
+        bers_c.append(float(agg["ber_clean"]))
+        for k_a, v_a in agg["per_attack_pnc_mean"].items():  # type: ignore[union-attr]
+            per_att_pnc.setdefault(k_a, []).append(float(v_a))
+        for k_a, v_a in agg["per_attack_ber_mean"].items():  # type: ignore[union-attr]
+            per_att_ber.setdefault(k_a, []).append(float(v_a))
+        per_img_rows.extend(rows)
+
+        if compute_far:
+            emb = embed_watermark(img, payload, a_dict, host_ref=ref)
+            wm_u8 = emb.watermarked_u8
+            subbands = _fast_haar_dwt2_u8(wm_u8)
+            l_mats = tuple(np.ascontiguousarray(m_pool @ ref.u_mats[b].T) for b in SUBBAND_NAMES)
+            for f_pay in forged_payloads:
+                acc = np.zeros(payload.w_bin.shape, dtype=np.float64)
+                active = 0
+                for b_idx, band in enumerate(SUBBAND_NAMES):
+                    a_k = float(a_dict[band])
+                    if a_k > 0.0:
+                        r_mat = ref.vt_mats[band].T @ f_pay.v_we_t @ m_pool.T
+                        proj = l_mats[b_idx] @ (subbands[b_idx] - ref.subbands[band]) @ r_mat
+                        acc += proj / a_k
+                        active += 1
+                fused_f = acc / float(max(1, active))
+                if compute_pearson_nc(f_pay.w_scaled, fused_f) >= threshold_pnc:
+                    forged_accepts += 1
+                forged_total += 1
+        del img, ref
+        gc.collect()
+
+    non_geom_names = [s.name for sn, sp in suites.items() if sn != "geometric" for s in sp]
+    geom_names = [s.name for s in suites.get("geometric", ())]
+    ng_pncs = [float(np.mean(per_att_pnc[n])) for n in non_geom_names]
+    ng_bers = [float(np.mean(per_att_ber[n])) for n in non_geom_names]
+    g_pncs = [float(np.mean(per_att_pnc[n])) for n in geom_names] if geom_names else []
+
+    clean_det = float(np.mean([p >= threshold_pnc for p in pncs_c])) if pncs_c else 0.0
+    att_rows = [r for r in per_img_rows if r["split"] != "clean" and r["split"] != "geometric"]
+    att_det = float(np.mean([float(r["pnc"]) >= threshold_pnc for r in att_rows])) if att_rows else clean_det
+
+    out = {
+        "psnr_mean": float(np.mean(psnrs)),
+        "psnr_min": float(np.min(psnrs)),
+        "ssim_mean": float(np.mean(ssims)),
+        "ssim_min": float(np.min(ssims)),
+        "pnc_clean": float(np.mean(pncs_c)),
+        "unc_clean": float(np.mean(uncs_c)),
+        "ber_clean": float(np.mean(bers_c)),
+        "ber_clean_max": float(np.max(bers_c)),
+        "pnc_attack_mean": float(np.mean(ng_pncs)) if ng_pncs else 0.0,
+        "pnc_attack_worst": float(np.min(ng_pncs)) if ng_pncs else 0.0,
+        "ber_attack_mean": float(np.mean(ng_bers)) if ng_bers else 0.0,
+        "ber_attack_worst": float(np.max(ng_bers)) if ng_bers else 0.0,
+        "pnc_geom_mean": float(np.mean(g_pncs)) if g_pncs else float("nan"),
+        "clean_detection_rate": clean_det,
+        "attack_detection_rate": att_det,
+        "frr_clean": 1.0 - clean_det,
+        "frr_attack": 1.0 - att_det,
+        "far_forged": (forged_accepts / float(forged_total)) if forged_total > 0 else float("nan"),
+    }
+    return out, per_img_rows
+
+
 def _execute_single_task(task: dict[str, object]) -> dict[str, object]:
     """Worker entrypoint executing one (algorithm, seed) optimization + held-out test evaluation."""
     cv2.setNumThreads(1)
@@ -527,7 +632,7 @@ def _execute_single_task(task: dict[str, object]) -> dict[str, object]:
     if hasattr(evaluator, "close"):
         evaluator.close()  # type: ignore[attr-defined]
 
-    # For multi-objective algorithms, select knee point from feasible Pareto archive for single-point test eval
+    # For multi-objective algorithms, select knee point from feasible Pareto archive for evaluation
     pareto_front = extract_feasible_pareto_front(res.pareto_archive if res.pareto_archive else res.history)
     if algo in ("NSGA-II", "MOEA/D", "MOPSO", "C-MOEA/D-L2") and pareto_front:
         knee = select_knee_point(pareto_front)
@@ -537,13 +642,15 @@ def _execute_single_task(task: dict[str, object]) -> dict[str, object]:
         hv_3d = compute_hypervolume_3d(pts_3d, (1.0, 1.0, 1.0))
         hv_2d = compute_hypervolume_2d(pts_2d, (1.0, 1.0))
         spacing = compute_pareto_spacing(pts_3d)
+        pareto_extent = float(np.linalg.norm(np.max(pts_3d, axis=0) - np.min(pts_3d, axis=0)))
     else:
         selected_alpha = res.best_alpha
         hv_3d = float("nan")
         hv_2d = float("nan")
         spacing = float("nan")
+        pareto_extent = float("nan")
 
-    # Free optimization caches before loading held-out test images to keep worker memory low
+    # Free optimization caches before loading validation/test images to keep worker memory low
     best_rec = res.best_record
     algo_name = res.algorithm
     budget_used = res.budget_used
@@ -556,57 +663,34 @@ def _execute_single_task(task: dict[str, object]) -> dict[str, object]:
     del evaluator, tracker, res
     gc.collect()
 
-    # Evaluate held-out test images streaming one image at a time to keep RAM < 200 MB/worker
+    # Separate Validation (strictly untouched during Stage 1) vs Final Test evaluation
+    val_names: list[str] = list(task.get("val_images", []))  # type: ignore[arg-type]
+    if val_names:
+        val_agg, val_per_img = _evaluate_split_streaming(
+            project_root,
+            selected_alpha,
+            val_names,
+            {"val_attacks": VALIDATION_ATTACKS},
+            payload,
+            compute_far=True,
+        )
+    else:
+        val_agg, val_per_img = {}, []
+
     test_suites = {
         "train_attacks_on_test_patients": TRAINING_ATTACKS,
         "val_attacks_on_test_patients": VALIDATION_ATTACKS,
         "unseen_test_attacks": TEST_ATTACKS,
         "geometric": GEOMETRIC_TEST_ATTACKS,
     }
-    img_dir = project_root / "data" / "chestxray14" / "images"
-    psnrs_t, ssims_t, pncs_ct, uncs_ct, bers_ct = [], [], [], [], []
-    per_att_pnc_t: dict[str, list[float]] = {}
-    per_att_ber_t: dict[str, list[float]] = {}
-    test_per_img: list[dict[str, object]] = []
-    for t_idx, t_name in enumerate(test_names):
-        t_img = load_grayscale_image(img_dir / t_name)
-        t_ref = precompute_host_svd(t_img)
-        sub_agg, sub_rows = evaluate_alpha_across_suite(
-            selected_alpha, [(t_name, t_img, t_ref)], payload, test_suites, fusion_method="equal", attack_seed=42 + t_idx * 100
-        )
-        psnrs_t.append(float(sub_agg["psnr_mean"]))
-        ssims_t.append(float(sub_agg["ssim_mean"]))
-        pncs_ct.append(float(sub_agg["pnc_clean"]))
-        uncs_ct.append(float(sub_agg["unc_clean"]))
-        bers_ct.append(float(sub_agg["ber_clean"]))
-        for k_att, v_att in sub_agg["per_attack_pnc_mean"].items():  # type: ignore[union-attr]
-            per_att_pnc_t.setdefault(k_att, []).append(float(v_att))
-        for k_att, v_att in sub_agg["per_attack_ber_mean"].items():  # type: ignore[union-attr]
-            per_att_ber_t.setdefault(k_att, []).append(float(v_att))
-        test_per_img.extend(sub_rows)
-        del t_img, t_ref
-        gc.collect()
-
-    non_geom_names = [s.name for sn, sp in test_suites.items() if sn != "geometric" for s in sp]
-    geom_names = [s.name for s in test_suites["geometric"]]
-    ng_pncs = [float(np.mean(per_att_pnc_t[n])) for n in non_geom_names]
-    ng_bers = [float(np.mean(per_att_ber_t[n])) for n in non_geom_names]
-    g_pncs = [float(np.mean(per_att_pnc_t[n])) for n in geom_names]
-    test_agg = {
-        "psnr_mean": float(np.mean(psnrs_t)),
-        "psnr_min": float(np.min(psnrs_t)),
-        "ssim_mean": float(np.mean(ssims_t)),
-        "ssim_min": float(np.min(ssims_t)),
-        "pnc_clean": float(np.mean(pncs_ct)),
-        "unc_clean": float(np.mean(uncs_ct)),
-        "ber_clean": float(np.mean(bers_ct)),
-        "ber_clean_max": float(np.max(bers_ct)),
-        "pnc_attack_mean": float(np.mean(ng_pncs)),
-        "pnc_attack_worst": float(np.min(ng_pncs)),
-        "ber_attack_mean": float(np.mean(ng_bers)),
-        "ber_attack_worst": float(np.max(ng_bers)),
-        "pnc_geom_mean": float(np.mean(g_pncs)),
-    }
+    test_agg, test_per_img = _evaluate_split_streaming(
+        project_root,
+        selected_alpha,
+        test_names,
+        test_suites,
+        payload,
+        compute_far=True,
+    )
 
     pareto_rows = [
         {
@@ -649,6 +733,19 @@ def _execute_single_task(task: dict[str, object]) -> dict[str, object]:
         "opt_ssim_mean": best_rec.ssim_mean,
         "opt_pnc_attack_mean": best_rec.pnc_attack_mean,
         "opt_pnc_attack_worst": best_rec.pnc_attack_worst,
+        "val_psnr_mean": val_agg.get("psnr_mean", float("nan")),
+        "val_psnr_min": val_agg.get("psnr_min", float("nan")),
+        "val_ssim_mean": val_agg.get("ssim_mean", float("nan")),
+        "val_ssim_min": val_agg.get("ssim_min", float("nan")),
+        "val_pnc_clean": val_agg.get("pnc_clean", float("nan")),
+        "val_ber_clean": val_agg.get("ber_clean", float("nan")),
+        "val_pnc_attack_mean": val_agg.get("pnc_attack_mean", float("nan")),
+        "val_pnc_attack_worst": val_agg.get("pnc_attack_worst", float("nan")),
+        "val_ber_attack_mean": val_agg.get("ber_attack_mean", float("nan")),
+        "val_detection_rate": val_agg.get("attack_detection_rate", float("nan")),
+        "val_frr_clean": val_agg.get("frr_clean", float("nan")),
+        "val_frr_attack": val_agg.get("frr_attack", float("nan")),
+        "val_far_forged": val_agg.get("far_forged", float("nan")),
         "test_psnr_mean": test_agg["psnr_mean"],
         "test_psnr_min": test_agg["psnr_min"],
         "test_ssim_mean": test_agg["ssim_mean"],
@@ -662,10 +759,15 @@ def _execute_single_task(task: dict[str, object]) -> dict[str, object]:
         "test_ber_attack_mean": test_agg["ber_attack_mean"],
         "test_ber_attack_worst": test_agg["ber_attack_worst"],
         "test_pnc_geom_mean": test_agg["pnc_geom_mean"],
+        "test_detection_rate": test_agg["attack_detection_rate"],
+        "test_frr_clean": test_agg["frr_clean"],
+        "test_frr_attack": test_agg["frr_attack"],
+        "test_far_forged": test_agg["far_forged"],
         "pareto_size": len(pareto_front),
         "hv_3d": hv_3d,
         "hv_2d": hv_2d,
         "pareto_spacing": spacing,
+        "pareto_extent": pareto_extent,
     }
 
     conv_rows = [
@@ -673,15 +775,22 @@ def _execute_single_task(task: dict[str, object]) -> dict[str, object]:
         for pt in conv_curve
     ]
 
+    for row in val_per_img:
+        row["stage"] = stage
+        row["algorithm"] = algo_name
+        row["seed"] = seed
+        row["eval_partition"] = "validation"
     for row in test_per_img:
         row["stage"] = stage
         row["algorithm"] = algo_name
         row["seed"] = seed
+        row["eval_partition"] = "test"
 
     ckpt_dir = task.get("ckpt_dir")
     out_payload = {
         "summary": summary_row,
         "convergence": conv_rows,
+        "per_attack_val": val_per_img,
         "per_attack_test": test_per_img,
         "pareto": pareto_rows,
     }
@@ -823,9 +932,16 @@ def _save_bundle(results: list[dict[str, object]], out_dir: Path, prefix: str) -
         keys_c = [c for c in ("stage", "algorithm", "seed", "nfe") if c in conv_df.columns]
         if keys_c:
             conv_df = conv_df.drop_duplicates(subset=keys_c, keep="last").reset_index(drop=True)
-    att_df = pd.DataFrame([a for r in results for a in r["per_attack_test"]])
+    att_list = [a for r in results for a in r.get("per_attack_val", [])] + [  # type: ignore[misc]
+        a for r in results for a in r.get("per_attack_test", [])  # type: ignore[misc]
+    ]
+    att_df = pd.DataFrame(att_list)
     if not att_df.empty:
-        keys_a = [c for c in ("stage", "algorithm", "seed", "image", "attack") if c in att_df.columns]
+        keys_a = [
+            c
+            for c in ("stage", "algorithm", "seed", "eval_partition", "image", "attack")
+            if c in att_df.columns
+        ]
         if keys_a:
             att_df = att_df.drop_duplicates(subset=keys_a, keep="last").reset_index(drop=True)
     par_df = pd.DataFrame([p for r in results for p in r["pareto"]])
@@ -1022,7 +1138,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Phase 3 Comparative Optimization Experiment Runner")
     parser.add_argument(
         "--stage",
-        choices=["verify", "screen", "full", "ablations", "fusion", "analyze"],
+        choices=["verify", "screen", "full", "ablations", "fusion", "analyze", "round1_report"],
         required=True,
     )
     parser.add_argument("--workers", type=int, default=8)
@@ -1032,7 +1148,22 @@ def main() -> None:
     parser.add_argument("--backend", choices=["auto", "cpu", "gpu"], default="cpu")
     parser.add_argument("--checkpoint-freq", type=int, default=100)
     parser.add_argument("--drive-sync-dir", type=str, default=None)
+    parser.add_argument("--account-config", type=str, default=None)
+    parser.add_argument("--extra-ckpt-dirs", nargs="*", default=None)
     args = parser.parse_args()
+
+    account_cfg: dict[str, object] | None = None
+    if args.account_config:
+        cfg_p = Path(args.account_config)
+        if not cfg_p.is_file():
+            cfg_p = Path(__file__).resolve().parent.parent.parent / args.account_config
+        account_cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
+        if args.algos is None:
+            args.algos = list(account_cfg.get("algorithms", []))  # type: ignore[arg-type]
+        if args.seeds is None:
+            args.seeds = [int(s) for s in account_cfg.get("seeds", [])]  # type: ignore[union-attr]
+        if account_cfg.get("max_nfe") is not None:
+            args.max_nfe = int(account_cfg["max_nfe"])  # type: ignore[arg-type]
 
     project_root = Path(__file__).resolve().parent.parent.parent
     opt_dir = project_root / "results" / "optimization"
@@ -1156,7 +1287,17 @@ def main() -> None:
         full_algos = tuple(args.algos) if args.algos else default_full
         full_seeds = tuple(args.seeds) if args.seeds else FULL_COMPARISON_SEEDS
         drive_root = Path(args.drive_sync_dir) if args.drive_sync_dir else None
-        drive_ckpt = (drive_root / "checkpoints" / "full") if drive_root else None
+        acct_sub = str(account_cfg["account_id"]) if account_cfg and account_cfg.get("account_id") else None
+        if drive_root is not None:
+            drive_base_out = (drive_root / acct_sub) if acct_sub else drive_root
+            drive_ckpt = drive_base_out / "checkpoints" / "full"
+            drive_res_out = drive_base_out / "results" / "full"
+        else:
+            drive_ckpt = None
+            drive_res_out = None
+
+        local_full_root = (opt_dir / "full" / acct_sub) if acct_sub else (opt_dir / "full")
+        ckpt_dir = local_full_root / "checkpoints"
         tasks = []
         for algo in full_algos:
             for s in full_seeds:
@@ -1170,6 +1311,7 @@ def main() -> None:
                         "objective_mode": "robustness",
                         "attack_aware": (algo == "AttackAware-SFC-LSHADE"),
                         "opt_images": splits["opt_images"],
+                        "val_images": splits["val_images"],
                         "test_images": splits["test_images"],
                         "stage": "full_1200nfe",
                         "backend": args.backend,
@@ -1177,12 +1319,11 @@ def main() -> None:
                         "algo_kwargs": kw,
                     }
                 )
-        ckpt_dir = opt_dir / "full" / "checkpoints"
         _run_parallel_tasks(tasks, args.workers, logger, ckpt_dir=ckpt_dir, drive_sync_ckpt_dir=drive_ckpt)
         all_full = _load_all_checkpoints(ckpt_dir)
-        _save_bundle(all_full, opt_dir / "full", "full")
-        if drive_root is not None:
-            _save_bundle(all_full, drive_root / "results" / "full", "full")
+        _save_bundle(all_full, local_full_root, "full")
+        if drive_res_out is not None:
+            _save_bundle(all_full, drive_res_out, "full")
 
         # Also save separated algorithm directories per AGENTS.md Rule 9
         runs_df = pd.DataFrame([r["summary"] for r in all_full])
@@ -1295,6 +1436,180 @@ def main() -> None:
             runs_df, conv_df, att_df, par_df, ranking_df, stat_all, opt_dir / "figures"
         )
         logger.info("Analysis complete; generated %d figures.", len(figs))
+
+    elif args.stage == "round1_report":
+        ckpt_dirs = [
+            opt_dir / "full" / "checkpoints",
+            opt_dir / "full" / "account_1" / "checkpoints",
+            opt_dir / "full" / "account_2" / "checkpoints",
+        ]
+        if args.extra_ckpt_dirs:
+            ckpt_dirs.extend(Path(p) for p in args.extra_ckpt_dirs)
+
+        all_records: list[dict[str, object]] = []
+        seen_keys: set[tuple[str, int, int]] = set()
+        w_bin = generate_binary_watermark((64, 64), seed=42)
+        first_img = load_grayscale_image(img_paths[0])
+        sub_shape = (first_img.shape[0] // 2, first_img.shape[1] // 2)
+        payload = prepare_watermark_payload(w_bin, subband_shape=sub_shape, scale=255.0)
+        del first_img
+
+        for cdir in ckpt_dirs:
+            for item in _load_all_checkpoints(cdir):
+                s = dict(item["summary"])  # type: ignore[arg-type]
+                key = (str(s["algorithm"]), int(s["seed"]), int(s["max_nfe"]))
+                if key in seen_keys:
+                    continue
+                seen_keys.add(key)
+
+                # Backfill validation & FRR/FAR metrics if checkpoint predates val split separation (0 NFE)
+                if "val_pnc_attack_mean" not in s or not np.isfinite(float(s.get("val_pnc_attack_mean", float("nan")))) or "test_far_forged" not in s:
+                    alpha_vec = np.array([float(s["alpha_LL"]), float(s["alpha_LH"]), float(s["alpha_HL"]), float(s["alpha_HH"])])
+                    val_agg, val_rows = _evaluate_split_streaming(
+                        project_root, alpha_vec, splits["val_images"], {"val_attacks": VALIDATION_ATTACKS}, payload, compute_far=True
+                    )
+                    for vr in val_rows:
+                        vr["stage"] = s["stage"]
+                        vr["algorithm"] = s["algorithm"]
+                        vr["seed"] = s["seed"]
+                        vr["eval_partition"] = "validation"
+                    item["per_attack_val"] = val_rows
+
+                    test_suites = {
+                        "train_attacks_on_test_patients": TRAINING_ATTACKS,
+                        "val_attacks_on_test_patients": VALIDATION_ATTACKS,
+                        "unseen_test_attacks": TEST_ATTACKS,
+                        "geometric": GEOMETRIC_TEST_ATTACKS,
+                    }
+                    test_agg, test_rows = _evaluate_split_streaming(
+                        project_root, alpha_vec, splits["test_images"], test_suites, payload, compute_far=True
+                    )
+                    for tr in test_rows:
+                        tr["stage"] = s["stage"]
+                        tr["algorithm"] = s["algorithm"]
+                        tr["seed"] = s["seed"]
+                        tr["eval_partition"] = "test"
+                    item["per_attack_test"] = test_rows
+
+                    s.update(
+                        {
+                            "val_psnr_mean": val_agg["psnr_mean"],
+                            "val_psnr_min": val_agg["psnr_min"],
+                            "val_ssim_mean": val_agg["ssim_mean"],
+                            "val_ssim_min": val_agg["ssim_min"],
+                            "val_pnc_clean": val_agg["pnc_clean"],
+                            "val_ber_clean": val_agg["ber_clean"],
+                            "val_pnc_attack_mean": val_agg["pnc_attack_mean"],
+                            "val_pnc_attack_worst": val_agg["pnc_attack_worst"],
+                            "val_ber_attack_mean": val_agg["ber_attack_mean"],
+                            "val_detection_rate": val_agg["attack_detection_rate"],
+                            "val_frr_clean": val_agg["frr_clean"],
+                            "val_frr_attack": val_agg["frr_attack"],
+                            "val_far_forged": val_agg["far_forged"],
+                            "test_detection_rate": test_agg["attack_detection_rate"],
+                            "test_frr_clean": test_agg["frr_clean"],
+                            "test_frr_attack": test_agg["frr_attack"],
+                            "test_far_forged": test_agg["far_forged"],
+                        }
+                    )
+                    item["summary"] = s
+                all_records.append(item)
+
+        if not all_records:
+            logger.warning("No completed checkpoints found for round1_report.")
+        else:
+            runs_df = pd.DataFrame([r["summary"] for r in all_records])
+            conv_df = pd.DataFrame([c for r in all_records for c in r.get("convergence", [])])  # type: ignore[misc]
+            att_rows = [a for r in all_records for a in r.get("per_attack_val", [])] + [  # type: ignore[misc]
+                a for r in all_records for a in r.get("per_attack_test", [])  # type: ignore[misc]
+            ]
+            att_df = pd.DataFrame(att_rows)
+            par_df = pd.DataFrame([p for r in all_records for p in r.get("pareto", [])])  # type: ignore[misc]
+
+            atomic_write_csv(opt_dir / "stage2_execution_log.csv", runs_df)
+            atomic_write_csv(opt_dir / "stage2_convergence.csv", conv_df)
+            atomic_write_csv(opt_dir / "stage2_attack_results.csv", att_df)
+
+            # Single-objective vs Multi-objective separate comparison tables
+            single_df = runs_df[runs_df["algorithm"] != "C-MOEA/D-L2"].copy()
+            agg_cols = [
+                c
+                for c in (
+                    "best_objective",
+                    "val_psnr_mean",
+                    "val_ssim_mean",
+                    "val_pnc_clean",
+                    "val_pnc_attack_mean",
+                    "val_pnc_attack_worst",
+                    "val_ber_attack_mean",
+                    "val_detection_rate",
+                    "val_frr_clean",
+                    "val_far_forged",
+                    "test_psnr_mean",
+                    "test_psnr_min",
+                    "test_ssim_mean",
+                    "test_ssim_min",
+                    "test_pnc_clean",
+                    "test_unc_clean",
+                    "test_ber_clean",
+                    "test_pnc_attack_mean",
+                    "test_pnc_attack_worst",
+                    "test_ber_attack_mean",
+                    "test_pnc_geom_mean",
+                    "test_detection_rate",
+                    "test_frr_clean",
+                    "test_far_forged",
+                    "feasibility_rate",
+                    "eval_to_first_feasible",
+                    "wall_time_sec",
+                )
+                if c in single_df.columns
+            ]
+            comp_rows = []
+            for algo_name, sub in single_df.groupby("algorithm", sort=False):
+                row_c: dict[str, object] = {
+                    "algorithm": algo_name,
+                    "n_runs": len(sub),
+                    "feasible_run_rate": float(sub["feasible_found"].mean()),
+                    "mean_alpha_LL": float(sub["alpha_LL"].mean()),
+                    "mean_alpha_LH": float(sub["alpha_LH"].mean()),
+                    "mean_alpha_HL": float(sub["alpha_HL"].mean()),
+                    "mean_alpha_HH": float(sub["alpha_HH"].mean()),
+                }
+                for m in agg_cols:
+                    vals = sub[m].dropna().to_numpy(dtype=np.float64)
+                    if len(vals) > 0:
+                        row_c[f"{m}_mean"] = float(np.mean(vals))
+                        row_c[f"{m}_std"] = float(np.std(vals, ddof=1)) if len(vals) > 1 else 0.0
+                        row_c[f"{m}_median"] = float(np.median(vals))
+                comp_rows.append(row_c)
+            atomic_write_csv(opt_dir / "stage2_algorithm_comparison.csv", pd.DataFrame(comp_rows))
+
+            # Separate multi-objective Pareto summary
+            mo_runs = runs_df[runs_df["algorithm"].isin(["C-MOEA/D-L2", "MOEA/D", "NSGA-II", "MOPSO"])].copy()
+            if not mo_runs.empty:
+                mo_summary = (
+                    mo_runs.groupby("algorithm")
+                    .agg(
+                        n_runs=("seed", "count"),
+                        pareto_size_mean=("pareto_size", "mean"),
+                        hv_3d_mean=("hv_3d", "mean"),
+                        hv_3d_std=("hv_3d", "std"),
+                        hv_2d_mean=("hv_2d", "mean"),
+                        pareto_spacing_mean=("pareto_spacing", "mean"),
+                        feasibility_rate_mean=("feasibility_rate", "mean"),
+                        knee_val_psnr_mean=("val_psnr_mean", "mean"),
+                        knee_val_ssim_mean=("val_ssim_mean", "mean"),
+                        knee_val_pnc_att_mean=("val_pnc_attack_mean", "mean"),
+                        knee_test_pnc_att_mean=("test_pnc_attack_mean", "mean"),
+                        wall_time_sec_mean=("wall_time_sec", "mean"),
+                    )
+                    .reset_index()
+                )
+                atomic_write_csv(opt_dir / "stage2_pareto_summary.csv", mo_summary)
+            else:
+                atomic_write_csv(opt_dir / "stage2_pareto_summary.csv", pd.DataFrame())
+            logger.info("Generated Round 1 CSV deliverables from %d unique run checkpoints.", len(all_records))
 
     hashes_after = {p.name: _sha256_file(p) for p in img_paths}
     if hashes_before != hashes_after:

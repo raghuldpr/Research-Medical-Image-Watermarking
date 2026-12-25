@@ -1,0 +1,25 @@
+{
+  "account_id": "account_1",
+  "round": "stage2_round1_confirmation",
+  "stage": "full",
+  "algorithms": [
+    "AttackAware-SFC-LSHADE",
+    "CMA-ES",
+    "Constrained-BO",
+    "L-SHADE"
+  ],
+  "seeds": [42, 43, 44],
+  "max_nfe": 1200,
+  "checkpoint_freq": 100,
+  "backend": "auto",
+  "reused_existing_checkpoints": [
+    "SFC-LSHADE_seed42.json",
+    "SFC-LSHADE_seed43.json",
+    "SFC-LSHADE_seed44.json"
+  ],
+  "drive_subpaths": {
+    "checkpoints": "account_1/checkpoints",
+    "results": "account_1/results"
+  },
+  "notes": "SFC-LSHADE seeds 42-44 (1,200 NFE) are already verified valid locally and excluded from rerun."
+}
