@@ -104,6 +104,25 @@ def select_knee_point(front: list[EvaluationRecord]) -> EvaluationRecord | None:
     return front[int(np.argmin(dists))]
 
 
+def select_constrained_operating_point(
+    front: list[EvaluationRecord],
+    psnr_min: float = 41.5,
+    ssim_min: float = 0.95,
+) -> tuple[EvaluationRecord | None, bool]:
+    """Select feasible Pareto point minimizing f_rob subject to diagnostic PSNR/SSIM floors.
+
+    Returns (selected_record, used_fallback) where `used_fallback=True` means no archive
+    solution satisfied both quality floors and normalized knee fallback was applied.
+    """
+    if not front:
+        return None, False
+    qualified = [r for r in front if r.feasible and r.psnr_mean >= psnr_min and r.ssim_mean >= ssim_min]
+    if qualified:
+        best = min(qualified, key=lambda r: (float(r.objectives_vec[2]), -float(r.psnr_mean)))
+        return best, False
+    return select_knee_point(front), True
+
+
 def holm_bonferroni_correction(p_values: dict[str, float]) -> dict[str, float]:
     """Apply Holm-Bonferroni step-down multiple-testing correction."""
     items = sorted(p_values.items(), key=lambda kv: kv[1])

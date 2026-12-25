@@ -1,20 +1,33 @@
 {
   "account_id": "account_2",
-  "round": "stage2_round1_confirmation",
+  "round": "stage2_round2_finalists",
   "stage": "full",
+  "git_branch": "main",
   "algorithms": [
     "PSO",
-    "DE",
-    "C-MOEA/D-L2"
+    "SFC-LSHADE",
+    "MOEA/D"
   ],
-  "seeds": [42, 43, 44],
+  "seeds": [42, 43, 44, 45, 46, 47, 48, 49, 50, 51],
+  "run_specs": {
+    "PSO": [45, 46, 47, 48, 49, 50, 51],
+    "SFC-LSHADE": [46, 47, 48, 49, 50, 51],
+    "MOEA/D": [42, 43, 44, 45, 46, 47, 48, 49, 50, 51]
+  },
+  "planned_new_runs": 23,
   "max_nfe": 1200,
   "checkpoint_freq": 100,
   "backend": "auto",
-  "reused_existing_checkpoints": [],
+  "resume_from_checkpoints": true,
+  "reused_existing_checkpoints": {
+    "PSO": [42, 43, 44],
+    "SFC-LSHADE": [42, 43, 44, 45],
+    "MOEA/D": []
+  },
   "drive_subpaths": {
     "checkpoints": "account_2/checkpoints",
     "results": "account_2/results"
   },
-  "notes": "C-MOEA/D-L2 evaluated separately as a multi-objective optimizer using fixed reference point (1,1,1)."
+  "estimated_t4_runtime_minutes": 74,
+  "notes": "Round 2 missing seeds (23 runs). Reuses PSO 42-44 (account_2) and SFC-LSHADE 42-45 (full/checkpoints). MOEA/D has 0 existing 1,200-NFE runs and runs full paired seeds 42-51."
 }

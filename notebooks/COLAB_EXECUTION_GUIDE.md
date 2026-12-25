@@ -1,64 +1,58 @@
 # Google Colab Execution & Recovery Guide
 
-This guide documents how to run Stage 2 (`1,200 NFE` × 10 paired seeds `42..51`), mechanism ablations, and results synchronization safely inside temporary Google Colab sessions.
+This guide documents how to run **Stage 2 Round 2 (`1,200 NFE`, paired seeds `42..51`)**, controlled `SFC-LSHADE` mechanism ablations, and results synchronization safely inside temporary Google Colab sessions.
 
 ---
 
-## 1. Execution Principles
+## 1. Execution & Hardware Principles (CUDA vs. CPU Reality)
 
-- **Local `/content/` Compute, Drive Persistence:** Dataset images are extracted once per session into `/content/Research/data/` for fast local I/O. Checkpoints (`*.json`, `mid_*.json`) and merged CSVs are written atomically (`tmp` + `fsync` + `os.replace`) and mirrored immediately to `MyDrive/Medical-Watermarking/checkpoints/` and `MyDrive/Medical-Watermarking/results/`.
-- **Automatic Backend Selection:** Section 9 runs `src/benchmark_hardware.py` to compare `ObjectiveEvaluator` (CPU) against `GpuObjectiveEvaluator` (CUDA T4) on your assigned hardware. Keep `BACKEND = "auto"` (or set `"gpu"` / `"cpu"` explicitly based on the measured benchmark).
-- **No Unbounded Runs:** The notebook defaults strictly to the configured Stage 2 task (`SFC-LSHADE`, seeds `42–45`, `1,200 NFE`, `task-293` reference) rather than auto-launching all 15 configurations simultaneously.
+- **Local `/content/` Compute, Drive Persistence:** Dataset images are extracted once per session into `/content/Research/data/` (`SHA-256` verified). Checkpoints (`*.json`, `mid_*.json`) and merged CSVs are written atomically and mirrored immediately to `MyDrive/Medical-Watermarking/<account_id>/checkpoints/` and `results/`.
+- **What Actually Runs on CUDA (`GpuObjectiveEvaluator`, [gpu_backend.py](file:///home/raghuldpr/Desktop/Research/src/gpu_backend.py)):**
+  - **Runs on T4 CUDA (`float32`):** Batched `1024×1024` watermark embedding, uint8 rounding/clipping, PSNR & SSIM (`avg_pool2d`), `6/8` optimization training attacks (`gaussian_noise_002`, `salt_pepper_01`, `gaussian_blur_08`, `median_3x3`, `resize_050`, `crop_center_10`), 1-level Haar slicing, `torch.einsum` extraction projections, and batched `pNC`/`uNC`/`BER`.
+  - **Measured T4 Hybrid Speedup ([hardware_benchmark_account_1.json](file:///home/raghuldpr/Desktop/Research/results/optimization/full/account_1/results/hardware_benchmark_account_1.json)):** `0.1512 s/NFE` GPU vs. `0.5485 s/NFE` Colab 2-vCPU (`3.627×` speedup, `642.16 MB` peak VRAM, `max_abs_objective_diff = 0.00041`). Note: on a CUDA-less multi-core local laptop, PyTorch CPU is slower (`1.101 s/NFE`) than NumPy/OpenCV CPU (`0.287 s/NFE`), so keep `BACKEND = "auto"` (GPU on T4, CPU locally).
+- **What Remains on CPU Even Inside a Colab T4 Session:**
+  1. Host `precompute_host_svd` (`np.linalg.svd`) and PyWavelets `haar_idwt2` at startup (`torch_cuda_svd` is `2.15×` slower at `6.87s` vs `3.20s` NumPy).
+  2. `2/8` optimization attacks (`jpeg_qf70`, `jpeg_qf50` via OpenCV `libjpeg-turbo` in a CPU `ThreadPoolExecutor`).
+  3. Optimizer state updates (`CMA-ES`, `PSO`, `SFC-LSHADE`, `L-SHADE`, `C-MOEA/D-L2`, `MOEA/D`).
+  4. All post-run evaluation on `val_images` and `test_images` (`_evaluate_split_streaming`). Because OpenBLAS/LAPACK versions differ slightly between Colab and local Linux on degenerate image borders, final paper tables must run `--stage round1_report --recompute-eval` locally on the unified CPU reference stack.
 
 ---
 
-## 2. Recommended Stage 2 Execution Order in Colab
+## 2. Round 2 Pre-Launch Manifests (`44` New Runs, `16` Reused)
 
-1. **Validate First (Sections 6–9):**
-   - Confirm `T4` GPU is detected and `torch.cuda.is_available() == True`.
-   - Confirm all 20 pilot PNG SHA-256 checksums pass.
-   - Review the measured CPU vs. T4 GPU benchmark table (`max_abs_objective_diff`, `speedup_vs_cpu`, VRAM usage).
-   - Run the unit-test parity check (`pytest tests/test_optimizers.py tests/test_optimization_infra.py`).
+Update `ACCOUNT_CONFIG_PATH` in **Section 10** of [colab_stage2_runner.ipynb](file:///home/raghuldpr/Desktop/Research/notebooks/colab_stage2_runner.ipynb):
 
-2. **Reproduce & Complete Initial Stage 2 Task (`task-293`):**
-   - Run Section 11 with:
-     - `ALGORITHMS = ["SFC-LSHADE"]`
-     - `SEEDS = [42, 43, 44, 45]`
-     - `MAX_NFE = 1200`
-     - `CHECKPOINT_FREQ = 100`
-   - Every `100` NFEs, `mid_SFC-LSHADE_seed<seed>.json` saves population, `(M_F, M_CR)`, archive, RNG state, and `BudgetTracker` history atomically.
-   - When a seed finishes `1,200` NFE, `SFC-LSHADE_seed<seed>.json` is written atomically and copied to Drive.
+1. **Account 1 (`notebooks/configs/colab_account_1.json` — `21` runs, ~`67 min` + setup on T4):**
+   - `CMA-ES`: seeds `45–51` (`7` runs; reuses `42–44`)
+   - `L-SHADE`: seeds `45–51` (`7` runs; reuses `42–44`)
+   - `C-MOEA/D-L2`: seeds `45–51` (`7` runs; reuses `42–44`)
+2. **Account 2 (`notebooks/configs/colab_account_2.json` — `23` runs, ~`74 min` + setup on T4):**
+   - `PSO`: seeds `45–51` (`7` runs; reuses `42–44`)
+   - `SFC-LSHADE`: seeds `46–51` (`6` runs; reuses verified `42–45`)
+   - `MOEA/D`: seeds `42–51` (`10` runs; had only `300-NFE` screening runs)
 
-3. **Continue Remaining Seeds & Algorithms in Safe Batches:**
-   Update `ALGORITHMS` and `SEEDS` in Section 10 and re-run Sections 11–13:
-   - `SFC-LSHADE`, seeds `[46, 47, 48, 49, 50, 51]`
-   - `L-SHADE`, seeds `[42..51]` (strict ablation control)
-   - `PSO`, `DE`, `JADE`, `CLPSO`, `CMA-ES`
-   - `NSGA-II`, `MOEA/D`, `MOPSO`, `C-MOEA/D-L2`
-   - `Constrained-BO`, `AttackAware-SFC-LSHADE`
-
-4. **Ablation Studies & Decoder Fusion:**
-   - Switch `STAGE = "ablations"` for the 14 ablation configs (seeds `42–46` at `1,200` NFE).
-   - Run `STAGE = "fusion"` and `STAGE = "analyze"` once all Stage 2 runs are merged.
+Both accounts use per-algorithm `"run_specs"` (no duplicate or overwritten seeds) and isolated Drive folders (`account_1/` vs. `account_2/`). After Round 2 finishes, run the staged 3-seed `SFC-LSHADE` ablation screening (`6 configs × seeds 42–44 = 18 runs`, ~`57 min` total) documented in [ROUND2_ABLATION_PLAN.md](file:///home/raghuldpr/Desktop/Research/results/optimization/ROUND2_ABLATION_PLAN.md).
 
 ---
 
 ## 3. Resuming After a Colab Timeout or Disconnect
 
-If your Colab session disconnects:
-1. Reconnect and re-run **Sections 1–5** (mount Drive, clone repo, install dependencies, extract dataset).
-2. Run **Section 11** with the exact same `ALGORITHMS` and `SEEDS`:
-   - Completed seeds in `MyDrive/Medical-Watermarking/checkpoints/full/` are restored and **skipped** automatically (never overwritten).
-   - Any interrupted `SFC-LSHADE` seed with a `mid_*.json` checkpoint resumes from its last saved `NFE`, RNG state, and population with **zero duplicate evaluations**.
-3. Run **Section 13** to merge all checkpoints into duplicate-free CSVs in `MyDrive/Medical-Watermarking/results/full/`.
+If a Colab session disconnects:
+1. Reconnect (`T4 GPU`) and re-run **Sections 1–6** (`hw` detection, Drive mount, repo clone, deps, dataset SHA-256 verification).
+2. Re-run **Section 10** (`ACCOUNT_CONFIG_PATH`) and **Section 11 — Cell 2**:
+   - Completed `<algo>_seed<seed>.json` files in `MyDrive/Medical-Watermarking/<account_id>/checkpoints/full/` are restored and **skipped** automatically.
+   - Any interrupted `SFC-LSHADE` seed resumes from its last `mid_*.json` checkpoint (`100-NFE` cadence) with zero duplicate NFE.
+3. Run **Sections 13–14** to sync `full_runs.csv` and convergence plots to Drive.
 
 ---
 
-## 4. Bringing Results Back to Local Repository
+## 4. Merging & Unified Reference Evaluation Locally
 
-Download `MyDrive/Medical-Watermarking/results/full/` and `checkpoints/full/` back into `/home/raghuldpr/Desktop/Research/results/optimization/full/`, then run locally:
+Download `MyDrive/Medical-Watermarking/account_1/` and `account_2/` locally into [results/optimization/full/](file:///home/raghuldpr/Desktop/Research/results/optimization/full), then run:
 
 ```bash
+.venv/bin/python -m src.optimization.experiment_runner \
+  --stage round1_report --workers 3 --recompute-eval \
+  --extra-ckpt-dirs results/optimization/full/account_1/checkpoints/full results/optimization/full/account_2/checkpoints/full
 .venv/bin/python -m src.optimization.experiment_runner --stage fusion
-.venv/bin/python -m src.optimization.experiment_runner --stage analyze
 ```

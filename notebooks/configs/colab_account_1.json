@@ -1,25 +1,33 @@
 {
   "account_id": "account_1",
-  "round": "stage2_round1_confirmation",
+  "round": "stage2_round2_finalists",
   "stage": "full",
+  "git_branch": "main",
   "algorithms": [
-    "AttackAware-SFC-LSHADE",
     "CMA-ES",
-    "Constrained-BO",
-    "L-SHADE"
+    "L-SHADE",
+    "C-MOEA/D-L2"
   ],
-  "seeds": [42, 43, 44],
+  "seeds": [45, 46, 47, 48, 49, 50, 51],
+  "run_specs": {
+    "CMA-ES": [45, 46, 47, 48, 49, 50, 51],
+    "L-SHADE": [45, 46, 47, 48, 49, 50, 51],
+    "C-MOEA/D-L2": [45, 46, 47, 48, 49, 50, 51]
+  },
+  "planned_new_runs": 21,
   "max_nfe": 1200,
   "checkpoint_freq": 100,
   "backend": "auto",
-  "reused_existing_checkpoints": [
-    "SFC-LSHADE_seed42.json",
-    "SFC-LSHADE_seed43.json",
-    "SFC-LSHADE_seed44.json"
-  ],
+  "resume_from_checkpoints": true,
+  "reused_existing_checkpoints": {
+    "CMA-ES": [42, 43, 44],
+    "L-SHADE": [42, 43, 44],
+    "C-MOEA/D-L2": [42, 43, 44]
+  },
   "drive_subpaths": {
     "checkpoints": "account_1/checkpoints",
     "results": "account_1/results"
   },
-  "notes": "SFC-LSHADE seeds 42-44 (1,200 NFE) are already verified valid locally and excluded from rerun."
+  "estimated_t4_runtime_minutes": 67,
+  "notes": "Round 2 missing seeds (21 runs). Reuses CMA-ES 42-44, L-SHADE 42-44 (account_1), and C-MOEA/D-L2 42-44 (account_2). Never overwrites existing seeds."
 }

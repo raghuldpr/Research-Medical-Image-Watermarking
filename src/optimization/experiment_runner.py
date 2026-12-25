@@ -9,7 +9,9 @@ import json
 import logging
 import multiprocessing
 import os
+import platform
 import shutil
+import subprocess
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -506,6 +508,18 @@ def _evaluate_split_streaming(
     return out, per_img_rows
 
 
+def _resolve_code_version(project_root: Path) -> str:
+    """Return short Git HEAD commit hash for provenance, or 'unknown' outside a git checkout."""
+    try:
+        return subprocess.check_output(
+            ["git", "-C", str(project_root), "rev-parse", "--short", "HEAD"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip() or "unknown"
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
 def _execute_single_task(task: dict[str, object]) -> dict[str, object]:
     """Worker entrypoint executing one (algorithm, seed) optimization + held-out test evaluation."""
     cv2.setNumThreads(1)
@@ -554,6 +568,9 @@ def _execute_single_task(task: dict[str, object]) -> dict[str, object]:
 
     ckpt_dir_arg = task.get("ckpt_dir")
     ckpt_freq = int(task.get("checkpoint_freq", 100))
+    code_version = str(task.get("code_version") or _resolve_code_version(project_root))
+    account_id = str(task.get("account_id") or "local")
+    eval_env = f"{platform.system()}|py{sys.version.split()[0]}|np{np.__version__}|{'gpu' if use_gpu else 'cpu'}"
     exp_cfg = {
         "algorithm": algo,
         "seed": seed,
@@ -561,7 +578,12 @@ def _execute_single_task(task: dict[str, object]) -> dict[str, object]:
         "mode": mode,
         "attack_aware": attack_aware,
         "opt_images": opt_names,
+        "val_images": list(task.get("val_images", [])),  # type: ignore[arg-type]
         "backend": "gpu" if use_gpu else "cpu",
+        "code_version": code_version,
+        "account_id": account_id,
+        "eval_env": eval_env,
+        "algo_kwargs": dict(task.get("algo_kwargs", {})),  # type: ignore[arg-type]
     }
 
     # Dispatch algorithm
@@ -721,6 +743,9 @@ def _execute_single_task(task: dict[str, object]) -> dict[str, object]:
         "budget_used": budget_used,
         "analytical_projections": analytical_proj,
         "wall_time_sec": wall_time,
+        "code_version": code_version,
+        "account_id": account_id,
+        "eval_env": eval_env,
         "feasible_found": feas_found,
         "eval_to_first_feasible": eval_first_feas,
         "feasibility_rate": feas_rate,
@@ -789,6 +814,7 @@ def _execute_single_task(task: dict[str, object]) -> dict[str, object]:
     ckpt_dir = task.get("ckpt_dir")
     out_payload = {
         "summary": summary_row,
+        "experiment_config": exp_cfg,
         "convergence": conv_rows,
         "per_attack_val": val_per_img,
         "per_attack_test": test_per_img,
@@ -1134,6 +1160,82 @@ def generate_optimization_dashboard(
     return created
 
 
+def _round1_backfill_worker(args_tuple: tuple[dict[str, object], Path, dict[str, list[str]], WatermarkPayload, bool]) -> dict[str, object]:
+    """Evaluate validation and test metrics on unified CPU reference environment without touching optimization history."""
+    item, project_root, splits, payload, force_recompute = args_tuple
+    s = dict(item["summary"])  # type: ignore[arg-type]
+    needs_eval = (
+        force_recompute
+        or "val_pnc_attack_mean" not in s
+        or not np.isfinite(float(s.get("val_pnc_attack_mean", float("nan"))))
+        or "test_far_forged" not in s
+    )
+    if needs_eval:
+        alpha_vec = np.array([float(s["alpha_LL"]), float(s["alpha_LH"]), float(s["alpha_HL"]), float(s["alpha_HH"])])
+        val_agg, val_rows = _evaluate_split_streaming(
+            project_root, alpha_vec, splits["val_images"], {"val_attacks": VALIDATION_ATTACKS}, payload, compute_far=True
+        )
+        for vr in val_rows:
+            vr["stage"] = s["stage"]
+            vr["algorithm"] = s["algorithm"]
+            vr["seed"] = s["seed"]
+            vr["eval_partition"] = "validation"
+        item["per_attack_val"] = val_rows
+
+        test_suites = {
+            "train_attacks_on_test_patients": TRAINING_ATTACKS,
+            "val_attacks_on_test_patients": VALIDATION_ATTACKS,
+            "unseen_test_attacks": TEST_ATTACKS,
+            "geometric": GEOMETRIC_TEST_ATTACKS,
+        }
+        test_agg, test_rows = _evaluate_split_streaming(
+            project_root, alpha_vec, splits["test_images"], test_suites, payload, compute_far=True
+        )
+        for tr in test_rows:
+            tr["stage"] = s["stage"]
+            tr["algorithm"] = s["algorithm"]
+            tr["seed"] = s["seed"]
+            tr["eval_partition"] = "test"
+        item["per_attack_test"] = test_rows
+
+        s.update(
+            {
+                "val_psnr_mean": val_agg["psnr_mean"],
+                "val_psnr_min": val_agg["psnr_min"],
+                "val_ssim_mean": val_agg["ssim_mean"],
+                "val_ssim_min": val_agg["ssim_min"],
+                "val_pnc_clean": val_agg["pnc_clean"],
+                "val_ber_clean": val_agg["ber_clean"],
+                "val_pnc_attack_mean": val_agg["pnc_attack_mean"],
+                "val_pnc_attack_worst": val_agg["pnc_attack_worst"],
+                "val_ber_attack_mean": val_agg["ber_attack_mean"],
+                "val_detection_rate": val_agg["attack_detection_rate"],
+                "val_frr_clean": val_agg["frr_clean"],
+                "val_frr_attack": val_agg["frr_attack"],
+                "val_far_forged": val_agg["far_forged"],
+                "test_psnr_mean": test_agg["psnr_mean"],
+                "test_psnr_min": test_agg["psnr_min"],
+                "test_ssim_mean": test_agg["ssim_mean"],
+                "test_ssim_min": test_agg["ssim_min"],
+                "test_pnc_clean": test_agg["pnc_clean"],
+                "test_unc_clean": test_agg["unc_clean"],
+                "test_ber_clean": test_agg["ber_clean"],
+                "test_ber_clean_max": test_agg["ber_clean_max"],
+                "test_pnc_attack_mean": test_agg["pnc_attack_mean"],
+                "test_pnc_attack_worst": test_agg["pnc_attack_worst"],
+                "test_ber_attack_mean": test_agg["ber_attack_mean"],
+                "test_ber_attack_worst": test_agg["ber_attack_worst"],
+                "test_pnc_geom_mean": test_agg["pnc_geom_mean"],
+                "test_detection_rate": test_agg["attack_detection_rate"],
+                "test_frr_clean": test_agg["frr_clean"],
+                "test_frr_attack": test_agg["frr_attack"],
+                "test_far_forged": test_agg["far_forged"],
+            }
+        )
+        item["summary"] = s
+    return item
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Phase 3 Comparative Optimization Experiment Runner")
     parser.add_argument(
@@ -1150,9 +1252,11 @@ def main() -> None:
     parser.add_argument("--drive-sync-dir", type=str, default=None)
     parser.add_argument("--account-config", type=str, default=None)
     parser.add_argument("--extra-ckpt-dirs", nargs="*", default=None)
+    parser.add_argument("--recompute-eval", action="store_true")
     args = parser.parse_args()
 
     account_cfg: dict[str, object] | None = None
+    cli_seeds_explicit = args.seeds is not None
     if args.account_config:
         cfg_p = Path(args.account_config)
         if not cfg_p.is_file():
@@ -1160,12 +1264,13 @@ def main() -> None:
         account_cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
         if args.algos is None:
             args.algos = list(account_cfg.get("algorithms", []))  # type: ignore[arg-type]
-        if args.seeds is None:
+        if not cli_seeds_explicit and account_cfg.get("seeds"):
             args.seeds = [int(s) for s in account_cfg.get("seeds", [])]  # type: ignore[union-attr]
         if account_cfg.get("max_nfe") is not None:
             args.max_nfe = int(account_cfg["max_nfe"])  # type: ignore[arg-type]
 
     project_root = Path(__file__).resolve().parent.parent.parent
+    code_version = _resolve_code_version(project_root)
     opt_dir = project_root / "results" / "optimization"
     logs_dir = project_root / "results" / "logs"
     opt_dir.mkdir(parents=True, exist_ok=True)
@@ -1286,12 +1391,15 @@ def main() -> None:
         )
         full_algos = tuple(args.algos) if args.algos else default_full
         full_seeds = tuple(args.seeds) if args.seeds else FULL_COMPARISON_SEEDS
+        run_specs = account_cfg.get("run_specs") if account_cfg else None
         drive_root = Path(args.drive_sync_dir) if args.drive_sync_dir else None
         acct_sub = str(account_cfg["account_id"]) if account_cfg and account_cfg.get("account_id") else None
+        drive_subpaths = dict(account_cfg.get("drive_subpaths", {})) if account_cfg else {}  # type: ignore[arg-type]
         if drive_root is not None:
-            drive_base_out = (drive_root / acct_sub) if acct_sub else drive_root
-            drive_ckpt = drive_base_out / "checkpoints" / "full"
-            drive_res_out = drive_base_out / "results" / "full"
+            ckpt_sub = str(drive_subpaths.get("checkpoints", f"{acct_sub}/checkpoints" if acct_sub else "checkpoints"))
+            res_sub = str(drive_subpaths.get("results", f"{acct_sub}/results" if acct_sub else "results"))
+            drive_ckpt = drive_root / ckpt_sub / "full"
+            drive_res_out = drive_root / res_sub / "full"
         else:
             drive_ckpt = None
             drive_res_out = None
@@ -1300,7 +1408,11 @@ def main() -> None:
         ckpt_dir = local_full_root / "checkpoints"
         tasks = []
         for algo in full_algos:
-            for s in full_seeds:
+            if not cli_seeds_explicit and isinstance(run_specs, dict) and algo in run_specs:
+                algo_seeds = tuple(int(s) for s in run_specs[algo])
+            else:
+                algo_seeds = full_seeds
+            for s in algo_seeds:
                 kw = {"init_n": 40, "batch_q": 25, "n_candidates": 2000} if algo == "Constrained-BO" else {}
                 tasks.append(
                     {
@@ -1316,6 +1428,8 @@ def main() -> None:
                         "stage": "full_1200nfe",
                         "backend": args.backend,
                         "checkpoint_freq": args.checkpoint_freq,
+                        "account_id": acct_sub or "local",
+                        "code_version": code_version,
                         "algo_kwargs": kw,
                     }
                 )
@@ -1334,12 +1448,13 @@ def main() -> None:
             sub_df.to_csv(algo_dir / "full_1200nfe_runs.csv", index=False)
 
     elif args.stage == "ablations":
-        # Mechanism isolation ablations at 1,200 NFE across 5 seeds (42..46)
+        # Mechanism isolation ablations at 1,200 NFE (paired seeds configurable via --seeds or account_cfg)
         ablation_configs = [
-            # SFC-LSHADE ablations
+            # SFC-LSHADE one-mechanism-at-a-time & pairwise ablations
             ("SFC-LSHADE", "Abl_LSHADE_Vanilla", {"use_l2_projection": False, "use_deb_selection": False, "use_adaptive_search": False, "algorithm_name": "Abl_LSHADE_Vanilla"}),
             ("SFC-LSHADE", "Abl_LSHADE_L2Only", {"use_l2_projection": True, "use_deb_selection": False, "use_adaptive_search": False, "algorithm_name": "Abl_LSHADE_L2Only"}),
             ("SFC-LSHADE", "Abl_LSHADE_DebOnly", {"use_l2_projection": False, "use_deb_selection": True, "use_adaptive_search": False, "algorithm_name": "Abl_LSHADE_DebOnly"}),
+            ("SFC-LSHADE", "Abl_LSHADE_AdaptiveOnly", {"use_l2_projection": False, "use_deb_selection": False, "use_adaptive_search": True, "algorithm_name": "Abl_LSHADE_AdaptiveOnly"}),
             ("SFC-LSHADE", "Abl_LSHADE_L2_Deb", {"use_l2_projection": True, "use_deb_selection": True, "use_adaptive_search": False, "algorithm_name": "Abl_LSHADE_L2_Deb"}),
             ("SFC-LSHADE", "Abl_SFC_LSHADE_Full", {"use_l2_projection": True, "use_deb_selection": True, "use_adaptive_search": True, "algorithm_name": "Abl_SFC_LSHADE_Full"}),
             # SS-CLPSO ablations
@@ -1356,13 +1471,28 @@ def main() -> None:
         ]
         abl_seeds = tuple(args.seeds) if args.seeds else SCREENING_SEEDS
         selected_abls = set(args.algos) if args.algos else None
+        run_specs = account_cfg.get("run_specs") if account_cfg else None
         drive_root = Path(args.drive_sync_dir) if args.drive_sync_dir else None
-        drive_ckpt = (drive_root / "checkpoints" / "ablations") if drive_root else None
+        acct_sub = str(account_cfg["account_id"]) if account_cfg and account_cfg.get("account_id") else None
+        drive_subpaths = dict(account_cfg.get("drive_subpaths", {})) if account_cfg else {}  # type: ignore[arg-type]
+        if drive_root is not None:
+            ckpt_sub = str(drive_subpaths.get("checkpoints", f"{acct_sub}/checkpoints" if acct_sub else "checkpoints"))
+            res_sub = str(drive_subpaths.get("results", f"{acct_sub}/results" if acct_sub else "results"))
+            drive_ckpt = drive_root / ckpt_sub / "ablations"
+            drive_abl_res = drive_root / res_sub / "ablations"
+        else:
+            drive_ckpt = None
+            drive_abl_res = None
+        local_abl_root = (opt_dir / "ablations" / acct_sub) if acct_sub else (opt_dir / "ablations")
         tasks = []
         for base_algo, abl_name, kw in ablation_configs:
             if selected_abls is not None and abl_name not in selected_abls:
                 continue
-            for s in abl_seeds:
+            if not cli_seeds_explicit and isinstance(run_specs, dict) and abl_name in run_specs:
+                cur_seeds = tuple(int(s) for s in run_specs[abl_name])
+            else:
+                cur_seeds = abl_seeds
+            for s in cur_seeds:
                 tasks.append(
                     {
                         "project_root": str(project_root),
@@ -1372,37 +1502,41 @@ def main() -> None:
                         "objective_mode": "robustness",
                         "attack_aware": False,
                         "opt_images": splits["opt_images"],
+                        "val_images": splits["val_images"],
                         "test_images": splits["test_images"],
                         "stage": "ablation",
                         "backend": args.backend,
                         "checkpoint_freq": args.checkpoint_freq,
+                        "account_id": acct_sub or "local",
+                        "code_version": code_version,
                         "algo_kwargs": kw,
                     }
                 )
-        ckpt_dir = opt_dir / "ablations" / "checkpoints"
+        ckpt_dir = local_abl_root / "checkpoints"
         _run_parallel_tasks(tasks, args.workers, logger, ckpt_dir=ckpt_dir, drive_sync_ckpt_dir=drive_ckpt)
         all_abl = _load_all_checkpoints(ckpt_dir)
-        _save_bundle(all_abl, opt_dir / "ablations", "ablations")
-        if drive_root is not None:
-            _save_bundle(all_abl, drive_root / "results" / "ablations", "ablations")
+        _save_bundle(all_abl, local_abl_root, "ablations")
+        if drive_abl_res is not None:
+            _save_bundle(all_abl, drive_abl_res, "ablations")
 
     elif args.stage == "fusion":
-        test_imgs = _load_split_images(project_root, splits["test_images"])
+        val_imgs = _load_split_images(project_root, splits["val_images"])
         w_bin = generate_binary_watermark((64, 64), seed=42)
-        payload = prepare_watermark_payload(w_bin, subband_shape=test_imgs[0][2].subbands["LL"].shape, scale=255.0)
+        payload = prepare_watermark_payload(w_bin, subband_shape=val_imgs[0][2].subbands["LL"].shape, scale=255.0)
         alpha_configs: dict[str, np.ndarray] = {
             "baseline_uniform_0.010": np.array([0.010, 0.010, 0.010, 0.010]),
             "baseline_two_tier": np.array([0.005, 0.015, 0.015, 0.015]),
         }
-        full_runs_path = opt_dir / "full" / "full_runs.csv"
+        exec_log_path = opt_dir / "stage2_execution_log.csv"
+        full_runs_path = exec_log_path if exec_log_path.is_file() else (opt_dir / "full" / "full_runs.csv")
         if full_runs_path.is_file():
             df_full = pd.read_csv(full_runs_path)
-            for algo_name in ("PSO", "DE", "L-SHADE", "SFC-LSHADE", "SS-CLPSO", "C-MOEA/D-L2"):
+            for algo_name in ("CMA-ES", "PSO", "SFC-LSHADE", "L-SHADE", "C-MOEA/D-L2", "MOEA/D", "DE", "SS-CLPSO"):
                 sub = df_full[df_full["algorithm"] == algo_name]
                 if not sub.empty:
                     alpha_configs[f"mean_{algo_name}"] = sub[["alpha_LL", "alpha_LH", "alpha_HL", "alpha_HH"]].mean().to_numpy()
-        fusion_df = run_decoder_fusion_comparison(project_root, test_imgs, payload, alpha_configs, opt_dir)
-        logger.info("Saved decoder_fusion_comparison.csv (%d rows)", len(fusion_df))
+        fusion_df = run_decoder_fusion_comparison(project_root, val_imgs, payload, alpha_configs, opt_dir)
+        logger.info("Saved decoder_fusion_comparison.csv on val_images (%d rows)", len(fusion_df))
 
     elif args.stage == "analyze":
         runs_df = pd.read_csv(opt_dir / "full" / "full_runs.csv")
@@ -1454,6 +1588,7 @@ def main() -> None:
         payload = prepare_watermark_payload(w_bin, subband_shape=sub_shape, scale=255.0)
         del first_img
 
+        raw_items: list[dict[str, object]] = []
         for cdir in ckpt_dirs:
             for item in _load_all_checkpoints(cdir):
                 s = dict(item["summary"])  # type: ignore[arg-type]
@@ -1461,59 +1596,25 @@ def main() -> None:
                 if key in seen_keys:
                     continue
                 seen_keys.add(key)
+                raw_items.append(item)
 
-                # Backfill validation & FRR/FAR metrics if checkpoint predates val split separation (0 NFE)
-                if "val_pnc_attack_mean" not in s or not np.isfinite(float(s.get("val_pnc_attack_mean", float("nan")))) or "test_far_forged" not in s:
-                    alpha_vec = np.array([float(s["alpha_LL"]), float(s["alpha_LH"]), float(s["alpha_HL"]), float(s["alpha_HH"])])
-                    val_agg, val_rows = _evaluate_split_streaming(
-                        project_root, alpha_vec, splits["val_images"], {"val_attacks": VALIDATION_ATTACKS}, payload, compute_far=True
-                    )
-                    for vr in val_rows:
-                        vr["stage"] = s["stage"]
-                        vr["algorithm"] = s["algorithm"]
-                        vr["seed"] = s["seed"]
-                        vr["eval_partition"] = "validation"
-                    item["per_attack_val"] = val_rows
-
-                    test_suites = {
-                        "train_attacks_on_test_patients": TRAINING_ATTACKS,
-                        "val_attacks_on_test_patients": VALIDATION_ATTACKS,
-                        "unseen_test_attacks": TEST_ATTACKS,
-                        "geometric": GEOMETRIC_TEST_ATTACKS,
-                    }
-                    test_agg, test_rows = _evaluate_split_streaming(
-                        project_root, alpha_vec, splits["test_images"], test_suites, payload, compute_far=True
-                    )
-                    for tr in test_rows:
-                        tr["stage"] = s["stage"]
-                        tr["algorithm"] = s["algorithm"]
-                        tr["seed"] = s["seed"]
-                        tr["eval_partition"] = "test"
-                    item["per_attack_test"] = test_rows
-
-                    s.update(
-                        {
-                            "val_psnr_mean": val_agg["psnr_mean"],
-                            "val_psnr_min": val_agg["psnr_min"],
-                            "val_ssim_mean": val_agg["ssim_mean"],
-                            "val_ssim_min": val_agg["ssim_min"],
-                            "val_pnc_clean": val_agg["pnc_clean"],
-                            "val_ber_clean": val_agg["ber_clean"],
-                            "val_pnc_attack_mean": val_agg["pnc_attack_mean"],
-                            "val_pnc_attack_worst": val_agg["pnc_attack_worst"],
-                            "val_ber_attack_mean": val_agg["ber_attack_mean"],
-                            "val_detection_rate": val_agg["attack_detection_rate"],
-                            "val_frr_clean": val_agg["frr_clean"],
-                            "val_frr_attack": val_agg["frr_attack"],
-                            "val_far_forged": val_agg["far_forged"],
-                            "test_detection_rate": test_agg["attack_detection_rate"],
-                            "test_frr_clean": test_agg["frr_clean"],
-                            "test_frr_attack": test_agg["frr_attack"],
-                            "test_far_forged": test_agg["far_forged"],
-                        }
-                    )
-                    item["summary"] = s
-                all_records.append(item)
+        work_args = [(item, project_root, splits, payload, bool(args.recompute_eval)) for item in raw_items]
+        n_w = min(max(1, int(args.workers)), max(1, len(work_args)))
+        if n_w > 1 and len(work_args) > 1:
+            ctx = multiprocessing.get_context("spawn")
+            ordered: list[dict[str, object] | None] = [None] * len(work_args)
+            with ProcessPoolExecutor(max_workers=n_w, mp_context=ctx) as ex:
+                futs = {ex.submit(_round1_backfill_worker, wa): idx_i for idx_i, wa in enumerate(work_args)}
+                for done_cnt, fut in enumerate(as_completed(futs), 1):
+                    ordered[futs[fut]] = fut.result()
+                    if done_cnt % 5 == 0 or done_cnt == len(work_args):
+                        logger.info("Processed Round 1 report item %d/%d", done_cnt, len(work_args))
+            all_records = [r for r in ordered if r is not None]
+        else:
+            for idx_i, wa in enumerate(work_args, 1):
+                all_records.append(_round1_backfill_worker(wa))
+                if idx_i % 5 == 0 or idx_i == len(work_args):
+                    logger.info("Processed Round 1 report item %d/%d", idx_i, len(work_args))
 
         if not all_records:
             logger.warning("No completed checkpoints found for round1_report.")

@@ -19,6 +19,8 @@ from src.optimization.comparison import (
     compute_hypervolume_3d,
     holm_bonferroni_correction,
     run_statistical_comparison,
+    select_constrained_operating_point,
+    select_knee_point,
 )
 from src.optimization.constraints import (
     DEFAULT_BOUNDS,
@@ -136,3 +138,96 @@ def test_hypervolume_and_statistics() -> None:
     f_info, stat_df = run_statistical_comparison(pd.DataFrame(rows), reference_algo="SFC-LSHADE")
     assert f_info["p_value"] < 0.01
     assert stat_df.iloc[0]["algorithm"] == "SFC-LSHADE"
+
+
+def test_round2_colab_configs_disjoint_and_complete() -> None:
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    c1 = json.loads((root / "notebooks" / "configs" / "colab_account_1.json").read_text(encoding="utf-8"))
+    c2 = json.loads((root / "notebooks" / "configs" / "colab_account_2.json").read_text(encoding="utf-8"))
+
+    pairs1 = {(algo, int(s)) for algo, seeds in c1["run_specs"].items() for s in seeds}
+    pairs2 = {(algo, int(s)) for algo, seeds in c2["run_specs"].items() for s in seeds}
+    assert pairs1.isdisjoint(pairs2)
+    assert len(pairs1) == 21
+    assert len(pairs2) == 23
+
+    reused1 = {(algo, int(s)) for algo, seeds in c1["reused_existing_checkpoints"].items() for s in seeds}
+    reused2 = {(algo, int(s)) for algo, seeds in c2["reused_existing_checkpoints"].items() for s in seeds}
+    all_pairs = pairs1 | pairs2 | reused1 | reused2
+    expected_algos = {"CMA-ES", "PSO", "SFC-LSHADE", "L-SHADE", "C-MOEA/D-L2", "MOEA/D"}
+    assert {a for a, _ in all_pairs} == expected_algos
+    for algo in expected_algos:
+        assert sorted(s for a, s in all_pairs if a == algo) == list(range(42, 52))
+
+
+def test_sfc_lshade_adaptive_only_ablation() -> None:
+    from src.optimization.sfc_lshade import run_sfc_lshade
+
+    rng = np.random.default_rng(7)
+    host = np.clip(np.rint(125.0 + 25.0 * rng.normal(size=(128, 128))), 0.0, 255.0)
+    w_bin = generate_binary_watermark((16, 16), seed=42)
+    payload = prepare_watermark_payload(w_bin, subband_shape=(64, 64), scale=255.0)
+    ref = precompute_host_svd(host)
+    evaluator = ObjectiveEvaluator([("syn.png", host, ref)], payload, attacks=(), mode="recovery")
+    tracker = BudgetTracker(evaluator.evaluate, max_nfe=40)
+    res = run_sfc_lshade(
+        tracker,
+        payload.w_exp,
+        host.shape,
+        seed=42,
+        np_init=12,
+        np_min=6,
+        use_l2_projection=False,
+        use_deb_selection=False,
+        use_adaptive_search=True,
+        algorithm_name="Abl_LSHADE_AdaptiveOnly",
+    )
+    assert res.algorithm == "Abl_LSHADE_AdaptiveOnly"
+    assert res.budget_used == 40
+    assert res.analytical_projections == 0
+
+
+def test_select_constrained_operating_point_and_ref_point() -> None:
+    def _rec(psnr: float, ssim: float, f_rob: float, feas: bool = True) -> EvaluationRecord:
+        psnr_n = float(np.clip((psnr - 35.0) / 20.0, 0.0, 1.0))
+        f_qual = 1.0 - 0.5 * (psnr_n + ssim)
+        return EvaluationRecord(
+            nfe=1,
+            alpha=np.array([0.015, 0.01, 0.01, 0.01]),
+            objective=0.6,
+            penalty_score=0.6,
+            phi=0.0 if feas else 0.05,
+            feasible=feas,
+            psnr_mean=psnr,
+            psnr_min=psnr - 0.2,
+            ssim_mean=ssim,
+            ssim_min=ssim - 0.02,
+            pnc_clean_mean=0.998,
+            unc_clean_mean=0.999,
+            ber_clean_mean=0.0,
+            ber_clean_max=0.0,
+            pnc_attack_mean=1.0 - f_rob,
+            pnc_attack_worst=0.2,
+            ber_attack_mean=0.25,
+            ber_attack_worst=0.45,
+            per_attack_pnc={"a": 1.0 - f_rob},
+            objectives_vec=np.array([f_qual, 0.001, f_rob], dtype=np.float64),
+            eval_time_sec=0.01,
+        )
+
+    front = [_rec(45.5, 0.98, 0.45), _rec(41.8, 0.956, 0.31), _rec(39.0, 0.93, 0.22)]
+    assert all(np.all(r.objectives_vec < np.array([1.0, 1.0, 1.0])) for r in front)
+
+    sel, fallback = select_constrained_operating_point(front, psnr_min=41.5, ssim_min=0.95)
+    assert fallback is False
+    assert sel is not None and sel.psnr_mean == pytest.approx(41.8)
+
+    # Fallback triggers when no point satisfies strict floors and matches normalized knee
+    fb_front = [_rec(39.0, 0.93, 0.22), _rec(40.2, 0.94, 0.28)]
+    sel_fb, fb_flag = select_constrained_operating_point(fb_front, psnr_min=41.5, ssim_min=0.95)
+    knee_fb = select_knee_point(fb_front)
+    assert fb_flag is True
+    assert sel_fb is not None and knee_fb is not None and np.allclose(sel_fb.alpha, knee_fb.alpha)

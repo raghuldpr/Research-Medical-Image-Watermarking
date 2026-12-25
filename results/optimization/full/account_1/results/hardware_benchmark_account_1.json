@@ -1,0 +1,50 @@
+{
+  "hardware": {
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "processor": "x86_64",
+    "cpu_logical_cores": 2,
+    "ram_total_gb": 12.671,
+    "ram_available_gb": 10.418,
+    "torch_version": "2.14.1+cu130",
+    "cuda_available": true,
+    "gpu": {
+      "name": "Tesla T4",
+      "total_vram_gb": 14.563,
+      "multi_processor_count": 40,
+      "cuda_version": "13.0"
+    }
+  },
+  "microbenchmarks": {
+    "numpy_cpu_svd_sec": 3.1962172409999994,
+    "numpy_cpu_matmul_sec": 0.24096284600000217,
+    "torch_cpu_svd_sec": 1.999389199999996,
+    "torch_cpu_svd_max_diff": 8.526512829121202e-14,
+    "torch_cpu_matmul_f32_sec": 0.049712978000002295,
+    "torch_cuda_svd_sec": 6.868498365999983,
+    "torch_cuda_svd_max_diff": 7.048583938740194e-12,
+    "torch_cuda_matmul_f32_sec": 0.005418518999988464
+  },
+  "evaluator_benchmark": {
+    "device_tested": "cuda",
+    "n_images": 4,
+    "n_attacks": 8,
+    "n_evals": 6,
+    "cpu_init_sec": 0.9121,
+    "cpu_sec_per_nfe": 0.5485,
+    "cpu_ram_delta_mb": 171.72,
+    "torch_init_sec": 1.0303,
+    "torch_sec_per_nfe": 0.1512,
+    "torch_cpu_ram_delta_mb": 210.73,
+    "torch_peak_vram_mb": 642.16,
+    "speedup_vs_cpu": 3.627,
+    "recommended_backend": "gpu_torch",
+    "equivalence": {
+      "max_abs_psnr_diff_db": 5.502233896947928e-06,
+      "max_abs_ssim_diff": 2.086162567138672e-07,
+      "max_abs_pnc_clean_diff": 3.5658547892225556e-08,
+      "max_abs_pnc_attack_mean_diff": 0.0010925360514114635,
+      "max_abs_per_attack_pnc_diff": 0.008421174445334856,
+      "max_abs_objective_diff": 0.00040977694457056124
+    }
+  }
+}

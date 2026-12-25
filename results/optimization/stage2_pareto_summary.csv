@@ -1,1 +1,2 @@
-
+algorithm,n_runs,pareto_size_mean,hv_3d_mean,hv_3d_std,hv_2d_mean,pareto_spacing_mean,feasibility_rate_mean,knee_val_psnr_mean,knee_val_ssim_mean,knee_val_pnc_att_mean,knee_test_pnc_att_mean,wall_time_sec_mean
+C-MOEA/D-L2,3,100.0,0.5623703645047925,0.0005509218136749447,0.5626501147995956,0.0034229374646344546,0.945,45.60749007706409,0.9801434283154302,0.5444515129301144,0.5188933062091522,193.60652617799983
