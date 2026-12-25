@@ -1,0 +1,42 @@
+{
+  "hardware": {
+    "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.39",
+    "processor": "x86_64",
+    "cpu_logical_cores": 12,
+    "ram_total_gb": 7.127,
+    "ram_available_gb": 3.285,
+    "torch_version": "2.15.0+cpu",
+    "cuda_available": false,
+    "gpu": null
+  },
+  "microbenchmarks": {
+    "numpy_cpu_svd_sec": 1.1908735629999683,
+    "numpy_cpu_matmul_sec": 0.17714364299990848,
+    "torch_cpu_svd_sec": 0.7505688619999091,
+    "torch_cpu_svd_max_diff": 6.394884621840902e-14,
+    "torch_cpu_matmul_f32_sec": 0.02320243699978164
+  },
+  "evaluator_benchmark": {
+    "device_tested": "cpu",
+    "n_images": 4,
+    "n_attacks": 8,
+    "n_evals": 4,
+    "cpu_init_sec": 0.6646,
+    "cpu_sec_per_nfe": 0.2947,
+    "cpu_ram_delta_mb": 175.55,
+    "torch_init_sec": 0.8018,
+    "torch_sec_per_nfe": 1.0998,
+    "torch_cpu_ram_delta_mb": 284.25,
+    "torch_peak_vram_mb": 0.0,
+    "speedup_vs_cpu": 0.268,
+    "recommended_backend": "cpu_numpy_cv2",
+    "equivalence": {
+      "max_abs_psnr_diff_db": 4.026259254885645e-06,
+      "max_abs_ssim_diff": 2.384185791015625e-07,
+      "max_abs_pnc_clean_diff": 2.388295096245052e-06,
+      "max_abs_pnc_attack_mean_diff": 0.0011821299726069157,
+      "max_abs_per_attack_pnc_diff": 0.009062561376064981,
+      "max_abs_objective_diff": 0.0004433186444449122
+    }
+  }
+}

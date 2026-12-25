@@ -1,0 +1,100 @@
+{
+  "baseline_alpha": 0.01,
+  "threshold_pnc": 0.5,
+  "independence_note": "forged_clustered comprises 20 images x 50 shared forged keys = 1000 clustered trials, NOT 1000 statistically independent Bernoulli draws; nominal 95% CIs are shown alongside forged_unique_per_image (n=20) and cross-image negative controls.",
+  "genuine": {
+    "n_trials": 20,
+    "accepted_at_threshold": 20,
+    "FRR": 0.0,
+    "FRR_clopper_pearson_95ci": [
+      0.0,
+      0.1684334709830853
+    ],
+    "FRR_wilson_95ci": [
+      0.0,
+      0.16112515805281938
+    ],
+    "pnc_min": 0.9785662904586009,
+    "pnc_mean": 0.9975393890766627,
+    "pnc_max": 0.9998982648529507,
+    "unc_max": 0.9999488341958583,
+    "ber_min": 0.0,
+    "ber_mean": 8.544921875e-05
+  },
+  "forged_clustered": {
+    "n_trials": 1000,
+    "accepted_at_threshold": 0,
+    "FAR": 0.0,
+    "FAR_clopper_pearson_95ci": [
+      0.0,
+      0.003682083896865671
+    ],
+    "FAR_wilson_95ci": [
+      0.0,
+      0.0038267584855551234
+    ],
+    "pnc_min": -0.040705349000144955,
+    "pnc_mean": 0.014326454178522392,
+    "pnc_max": 0.07773860171457632,
+    "unc_max": 0.5710483301814101,
+    "ber_min": 0.461669921875,
+    "ber_mean": 0.49473486328125
+  },
+  "forged_unique_per_image": {
+    "n_trials": 20,
+    "accepted_at_threshold": 0,
+    "FAR": 0.0,
+    "FAR_clopper_pearson_95ci": [
+      0.0,
+      0.1684334709830853
+    ],
+    "FAR_wilson_95ci": [
+      0.0,
+      0.16112515805281938
+    ],
+    "pnc_min": -0.0306852213153371,
+    "pnc_mean": 0.01148552545809846,
+    "pnc_max": 0.05050941572743146,
+    "unc_max": 0.5270538653471923,
+    "ber_min": 0.47900390625,
+    "ber_mean": 0.49583740234375
+  },
+  "neg_control_unwatermarked": {
+    "n_trials": 20,
+    "accepted_at_threshold": 0,
+    "FAR": 0.0,
+    "FAR_clopper_pearson_95ci": [
+      0.0,
+      0.1684334709830853
+    ],
+    "FAR_wilson_95ci": [
+      0.0,
+      0.16112515805281938
+    ],
+    "pnc_min": 0.0,
+    "pnc_mean": 0.0,
+    "pnc_max": 0.0,
+    "unc_max": 0.0,
+    "ber_min": 0.4970703125,
+    "ber_mean": 0.4970703125
+  },
+  "neg_control_cross_image": {
+    "n_trials": 20,
+    "accepted_at_threshold": 0,
+    "FAR": 0.0,
+    "FAR_clopper_pearson_95ci": [
+      0.0,
+      0.1684334709830853
+    ],
+    "FAR_wilson_95ci": [
+      0.0,
+      0.16112515805281938
+    ],
+    "pnc_min": -0.03178275246820075,
+    "pnc_mean": 0.020479638497410885,
+    "pnc_max": 0.05302364540668978,
+    "unc_max": 0.33485073248991193,
+    "ber_min": 0.4814453125,
+    "ber_mean": 0.4935791015625
+  }
+}

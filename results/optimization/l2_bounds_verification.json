@@ -1,0 +1,20 @@
+{
+  "asymmetric_LL0.015": {
+    "n_samples": 40,
+    "feasible_rate": 0.925,
+    "l2_clip_rate": 0.05,
+    "false_rejections_of_feasible_points": 0,
+    "max_abs_float_psnr_error_db": 1.4210854715202004e-14,
+    "min_u8_minus_float_psnr_db": -0.11918635822492263,
+    "max_u8_minus_float_psnr_db": 0.2767920852416168
+  },
+  "symmetric_0.025": {
+    "n_samples": 40,
+    "feasible_rate": 0.825,
+    "l2_clip_rate": 0.125,
+    "false_rejections_of_feasible_points": 0,
+    "max_abs_float_psnr_error_db": 1.4210854715202004e-14,
+    "min_u8_minus_float_psnr_db": -0.0022899026353115914,
+    "max_u8_minus_float_psnr_db": 0.2576665186896534
+  }
+}

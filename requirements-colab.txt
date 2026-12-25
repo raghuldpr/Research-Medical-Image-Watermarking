@@ -1,0 +1,16 @@
+# Google Colab Dependencies (Preserves Colab's preinstalled CUDA PyTorch)
+# Do NOT install torch==...+cpu here; Colab T4/L4/A100 runtimes already ship CUDA PyTorch.
+numpy>=2.0.0
+scipy>=1.13.0
+pandas>=2.2.0
+matplotlib>=3.9.0
+seaborn>=0.13.0
+PyWavelets>=1.7.0
+opencv-python-headless>=4.10.0
+scikit-image>=0.24.0
+scikit-learn>=1.5.0
+statsmodels>=0.14.0
+pillow>=10.0.0
+psutil>=5.9.0
+pytest>=8.0.0
+ruff>=0.8.0

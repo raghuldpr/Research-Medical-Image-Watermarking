@@ -1,0 +1,91 @@
+{
+  "project": "Enhancing Image Watermarking Through Optimisation Techniques",
+  "phase": "Stage 2 Full Evaluation (Google Colab Migration)",
+  "initial_stage2_task": {
+    "task_reference": "task-293",
+    "algorithms": [
+      "SFC-LSHADE"
+    ],
+    "seeds": [
+      42,
+      43,
+      44,
+      45
+    ],
+    "max_nfe": 1200,
+    "checkpoint_freq": 100,
+    "objective_mode": "robustness"
+  },
+  "full_portfolio_configs": [
+    "PSO",
+    "DE",
+    "JADE",
+    "L-SHADE",
+    "CLPSO",
+    "CMA-ES",
+    "NSGA-II",
+    "MOEA/D",
+    "MOPSO",
+    "SFC-LSHADE",
+    "SS-CLPSO",
+    "C-MOEA/D-L2",
+    "Constrained-BO",
+    "AttackAware-SFC-LSHADE"
+  ],
+  "full_paired_seeds": [
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51
+  ],
+  "preserved_artifacts": {
+    "baseline_dir": "results/baseline",
+    "stage1_screening_dir": "results/optimization/screening",
+    "stage1_runs_count": 45
+  },
+  "drive_structure": {
+    "base_dir": "MyDrive/Medical-Watermarking",
+    "data_dir": "MyDrive/Medical-Watermarking/data",
+    "checkpoints_dir": "MyDrive/Medical-Watermarking/checkpoints",
+    "results_dir": "MyDrive/Medical-Watermarking/results",
+    "dataset_zip_name": "chestxray14_pilot.zip"
+  },
+  "bounds": {
+    "LL": [0.003, 0.015],
+    "LH": [0.003, 0.025],
+    "HL": [0.003, 0.025],
+    "HH": [0.003, 0.025]
+  },
+  "constraints": {
+    "psnr_min_db": 38.0,
+    "ssim_min": 0.9
+  },
+  "dataset_sha256": {
+    "00000089_000.png": "f47b0dbd8b198c7f6fa98aa6fe19f0e18bf4c9bdedf19dd68b47864d22a636fd",
+    "00000116_015.png": "c5e1bccb3180cf5dfa8f09d76bf85e89686954df5536e24b4f6689c23263e492",
+    "00000121_007.png": "a7a58ec1f02b5c6c14f0182729285872d0f85b489c47ceb59e3e10cf20b33e95",
+    "00000245_001.png": "640e5092943edc81d1ede0bc6ab294890e5233e405d35033c64fb5f7a6641fb0",
+    "00000459_053.png": "2d3f710cc25d6476dde2bb3c5c04857956c42659c0b1763e12fd238c51531617",
+    "00000583_047.png": "6b31f2a25e3f1fa1f7da4d8b4038abd70fcdb6cd0a06eb57e51c685cbb6616fb",
+    "00000631_005.png": "2faf4bbe8fede71516de67e0cdca4393359f7f4e1872ef54307ba3dd97cdb195",
+    "00000731_005.png": "69c9f231ada2fc85d403c063583a45f8265424b78984cd8eaed39e90dfd41c5b",
+    "00000811_000.png": "fffe8d552679471bd1f01af152a5304160e9fd1c25bc7084dc3be3c93d0aa677",
+    "00000830_002.png": "8f6f0328ea87bfae9e1be542e17812ff6b9df9e2cdd95550906b427edb08dce9",
+    "00000869_009.png": "dcb3b64bcc220ef77b0cc817c7fdef36b32b3b5107a38e26fefdd8b6063eeab7",
+    "00000911_000.png": "7d34620d63a44278989b64891ae1ead72b4cedfb3fc34f2c5848d4cbab71b233",
+    "00000949_004.png": "bed90c15b1c2516412147f84f213bbebe1cc74b7daef89c681152bb9b8a1b228",
+    "00001057_001.png": "92be350033c7e23055c65ac43a9c33f8398aafeff1623accc794d6ddd0876427",
+    "00001075_000.png": "67a06f19dac8b6d3258434ec17f8bf1fc044e9d7473445712252704073e7358c",
+    "00001088_021.png": "9bcc0f10eddb563c51e00b35011a80c4f5947407e062433db45a141f2a5bf7dc",
+    "00001151_006.png": "bc02d9a3bb16f1db5f73a6e9644b557a20d3a67766b8ce330fcda7d01194a78b",
+    "00001213_002.png": "9e1a3b8ecaf36af2ca6cf948b28a320adc301c63f59b2db4bdb16d08880f7c33",
+    "00001232_004.png": "60ff6ee9bfdcac45ae4e6a9505034d60672f5519026d0c02cf1a862fd750514d",
+    "00001286_001.png": "47accdbce0c066289e33a4014b3c55a8ccbfa55ef58af96433048fe20d2be06f"
+  }
+}
