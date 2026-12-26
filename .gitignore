@@ -40,6 +40,11 @@ htmlcov/
 *.pkl
 *.joblib
 
+# Large generated SVD factors and per-patient checkpoints (reproducible locally; >100 MB GitHub limit)
+results/comparison_ganic/**/*.npz
+results/comparison_ganic/**/checkpoints/
+results/exploratory_llheavy/**/checkpoints/
+
 # Generated temporary and OS files
 *.tmp
 *.temp

@@ -1,0 +1,9 @@
+subset,method,n_patients,trials_per_patient,patient_far_mean,patient_far_std,patient_far_ci95_low,patient_far_ci95_high,patient_far_median,patient_far_min,patient_far_max,n_patients_far_gt_0
+forged_watermark,ganic2004::HH,2,1600,0.75,0.0,0.75,0.75,0.75,0.75,0.75,2
+forged_watermark,ganic2004::HL,2,1600,0.75,0.0,0.75,0.75,0.75,0.75,0.75,2
+forged_watermark,ganic2004::LH,2,1600,0.75,0.0,0.75,0.75,0.75,0.75,0.75,2
+forged_watermark,ganic2004::LL,2,1600,1.0,0.0,1.0,1.0,1.0,1.0,1.0,2
+forged_watermark,ganic2004::ORACLE_best_band_per_attack,2,1600,1.0,0.0,1.0,1.0,1.0,1.0,1.0,2
+forged_watermark,ganic2004::ORACLE_per_trial,2,1600,1.0,0.0,1.0,1.0,1.0,1.0,1.0,2
+forged_watermark,ganic2004::equal,2,1600,0.75,0.0,0.75,0.75,0.75,0.75,0.75,2
+forged_watermark,pc_svd_pso::reliability_fisher_centered,2,1600,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0

@@ -1,0 +1,1 @@
+{"exploratory_posthoc": true, "mode": "smoke", "n_patients": 2, "llheavy": [0.016, 0.0105, 0.0105, 0.0105], "decoders": ["equal_centered", "reliability_fisher_centered"], "mean_patient_time_sec": 35.09672562850028, "median_patient_time_sec": 35.09672562850028, "total_patient_cpu_sec": 70.19345125700056}

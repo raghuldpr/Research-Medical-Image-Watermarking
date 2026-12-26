@@ -1,0 +1,21 @@
+{
+  "git_commit": "6e69b49eb7b4dd2bb1048adb00bd422a94944798",
+  "frozen_config_path": "/content/Research/configs/final_evaluation_frozen.json",
+  "frozen_config_sha256": "8987be0f4e4dcb208b39d70a31dc8872581bd21d9e5c002b3e0f1e6f292cebc7",
+  "python": "3.13.18",
+  "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+  "cpu_count_logical": 2,
+  "ram_gb": 12.67,
+  "cuda_available": true,
+  "gpu_name": "Tesla T4",
+  "libraries": {
+    "numpy": "2.4.6",
+    "scipy": "1.16.3",
+    "pandas": "2.2.3",
+    "pywt": "1.8.0",
+    "opencv": "4.14.0",
+    "scikit_image": "0.25.2",
+    "matplotlib": "3.10.0",
+    "torch": "2.14.1+cu130"
+  }
+}
