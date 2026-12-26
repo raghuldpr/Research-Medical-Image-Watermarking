@@ -5,11 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import multiprocessing
 import shutil
 import tarfile
 import time
 import urllib.request
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -30,6 +32,7 @@ from src.decoder_fusion import (
     FUSION_METHODS,
     SINGLE_BAND_METHODS,
     FusionMethod,
+    fuse_per_band_batch,
     fuse_per_band_watermarks,
 )
 from src.dwt import SUBBAND_NAMES, haar_idwt2
@@ -523,6 +526,12 @@ def evaluate_single_patient(
     conditions: list[tuple[str, AttackSpec | None]] = [("clean", None), *[(s.name, s) for s in attacks]]
     forged_cond_set = set(forged_attack_subset)
 
+    # Pre-concatenate forged key right-matrices per band for single-BLAS projection
+    n_forged = len(forg_projs)
+    wm_w = genuine_keys[0].payload.w_bin.shape[1] if genuine_keys else 64
+    f_r_cat = [np.hstack([fp.r_mats[b_i] for fp in forg_projs]) for b_i in range(4)] if n_forged else []
+    f_hp_cat = [np.hstack([fp.host_projs[b_i] for fp in forg_projs]) for b_i in range(4)] if n_forged else []
+
     quality_rows: list[dict[str, Any]] = []
     # Accumulate compact aggregates per (alpha_name, method, condition_name, balance_group)
     # to avoid multi-million-row raw output while retaining exact per-patient/attack/balance resolution.
@@ -576,10 +585,12 @@ def evaluate_single_patient(
                 per_band = _fast_extract_per_band(subbands, l_mats, kproj, a_vec)
                 extract_base_dt = time.perf_counter() - t_ext
 
+                t_fus = time.perf_counter()
+                fused_batch = fuse_per_band_batch(per_band, a_dict, methods=decoder_methods)
+                fus_dt = (time.perf_counter() - t_fus) / float(max(1, len(decoder_methods)))
+
                 for method in decoder_methods:
-                    t_fus = time.perf_counter()
-                    fused_w255, ext_bin, _, _ = fuse_per_band_watermarks(per_band, a_dict, method=method)
-                    fus_dt = time.perf_counter() - t_fus
+                    fused_w255, ext_bin, _, _ = fused_batch[method]
                     pnc = compute_pearson_nc(kspec.payload.w_scaled, fused_w255)
                     ber = compute_ber(kspec.payload.w_bin, ext_bin)
                     det = 1.0 if pnc >= threshold_pnc else 0.0
@@ -602,19 +613,21 @@ def evaluate_single_patient(
                     slot["attack_time_sec"].append(float(att_dt))
                     slot["extract_time_sec"].append(float(extract_base_dt + fus_dt))
 
-                # Forged-key evaluation on designated conditions
-                if cond_name in forged_cond_set:
-                    # Cache l_mat @ subbands once across all 20 forged keys for speed
-                    l_sub = [l_mats[b_i] @ subbands[b_i] for b_i in range(4)]
-                    for fproj in forg_projs:
-                        f_pb = {
-                            SUBBAND_NAMES[b_i]: (l_sub[b_i] @ fproj.r_mats[b_i] - fproj.host_projs[b_i])
-                            / float(a_vec[b_i])
-                            for b_i in range(4)
-                            if float(a_vec[b_i]) > 0.0
-                        }
+                # Forged-key evaluation on designated conditions via single BLAS projection + batch fusion
+                if n_forged and cond_name in forged_cond_set:
+                    proj_all_bands = [
+                        (l_mats[b_i] @ subbands[b_i] @ f_r_cat[b_i] - f_hp_cat[b_i]) / float(a_vec[b_i])
+                        for b_i in range(4)
+                        if float(a_vec[b_i]) > 0.0
+                    ]
+                    active_b_names = [SUBBAND_NAMES[b_i] for b_i in range(4) if float(a_vec[b_i]) > 0.0]
+                    for f_idx, fproj in enumerate(forg_projs):
+                        c0 = f_idx * wm_w
+                        c1 = c0 + wm_w
+                        f_pb = {b_name: proj_all_bands[b_pos][:, c0:c1] for b_pos, b_name in enumerate(active_b_names)}
+                        f_fused_batch = fuse_per_band_batch(f_pb, a_dict, methods=decoder_methods)
                         for method in decoder_methods:
-                            f_w255, _, _, _ = fuse_per_band_watermarks(f_pb, a_dict, method=method)
+                            f_w255, _, _, _ = f_fused_batch[method]
                             f_pnc = compute_pearson_nc(fproj.spec.payload.w_scaled, f_w255)
                             fkey = (alpha_name, str(method), cond_name)
                             fslot = forged_buckets.setdefault(
@@ -885,6 +898,30 @@ def compute_empirical_rate_summary(
     return pd.DataFrame(rows)
 
 
+def _evaluate_patient_worker(args: tuple[Any, ...]) -> dict[str, Any]:
+    (
+        pid,
+        image_path,
+        alpha_configs,
+        decoders,
+        attacks,
+        attack_seed,
+        threshold_pnc,
+    ) = args
+    genuine_keys, forged_keys = build_final_key_suite()
+    return evaluate_single_patient(
+        patient_id=pid,
+        image_path=image_path,
+        alpha_configs=alpha_configs,
+        decoder_methods=decoders,
+        genuine_keys=genuine_keys,
+        forged_keys=forged_keys,
+        attacks=attacks,
+        attack_seed=attack_seed,
+        threshold_pnc=threshold_pnc,
+    )
+
+
 def run_evaluation_cohort(
     patient_records: Sequence[Mapping[str, Any]],
     img_dir: Path,
@@ -897,6 +934,7 @@ def run_evaluation_cohort(
     fusion_min_gain: float = 0.05,
     pso_min_gain: float = 0.01,
     smoke_test_parity_check: bool = False,
+    max_workers: int = 1,
 ) -> dict[str, Any]:
     """Run checkpointed patient-by-patient evaluation over a cohort and save merged CSV/JSON reports."""
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
@@ -915,9 +953,10 @@ def run_evaluation_cohort(
         max_parity_diff = float("nan")
 
     all_patient_outputs: list[dict[str, Any]] = []
+    pending: list[tuple[int, str]] = []
     t_cohort_start = time.perf_counter()
 
-    for idx, rec in enumerate(patient_records):
+    for rec in patient_records:
         pid = int(rec["patient_id"])
         fname = str(rec["filename"])
         ckpt_path = checkpoint_dir / f"patient_{pid:08d}.json"
@@ -926,27 +965,53 @@ def run_evaluation_cohort(
             if int(loaded.get("patient_id", -1)) == pid and loaded.get("metric_rows"):
                 all_patient_outputs.append(loaded)
                 continue
+        pending.append((pid, fname))
 
-        res = evaluate_single_patient(
-            patient_id=pid,
-            image_path=img_dir / fname,
-            alpha_configs=alpha_configs,
-            decoder_methods=decoders,
-            genuine_keys=genuine_keys,
-            forged_keys=forged_keys,
-            attacks=FINAL_EVAL_ATTACKS,
-            attack_seed=attack_seed,
-            threshold_pnc=threshold_pnc,
-        )
-        atomic_write_json(ckpt_path, res)
-        all_patient_outputs.append(res)
-        elapsed = time.perf_counter() - t_cohort_start
-        done_cnt = idx + 1
-        print(
-            f"[{done_cnt}/{len(patient_records)}] patient={pid:08d} "
-            f"dt={res['total_patient_time_sec']:.2f}s elapsed={elapsed:.1f}s",
-            flush=True,
-        )
+    done_cnt = len(all_patient_outputs)
+    if max_workers > 1 and len(pending) > 1:
+        mp_ctx = multiprocessing.get_context("spawn")
+        tasks = [
+            (pid, img_dir / fname, dict(alpha_configs), decoders, FINAL_EVAL_ATTACKS, attack_seed, threshold_pnc)
+            for pid, fname in pending
+        ]
+        with ProcessPoolExecutor(max_workers=int(max_workers), mp_context=mp_ctx) as ex:
+            futs = {ex.submit(_evaluate_patient_worker, t): t[0] for t in tasks}
+            for fut in as_completed(futs):
+                res = fut.result()
+                pid = int(res["patient_id"])
+                atomic_write_json(checkpoint_dir / f"patient_{pid:08d}.json", res)
+                all_patient_outputs.append(res)
+                done_cnt += 1
+                elapsed = time.perf_counter() - t_cohort_start
+                print(
+                    f"[{done_cnt}/{len(patient_records)}] patient={pid:08d} "
+                    f"dt={res['total_patient_time_sec']:.2f}s elapsed={elapsed:.1f}s",
+                    flush=True,
+                )
+    else:
+        for pid, fname in pending:
+            res = evaluate_single_patient(
+                patient_id=pid,
+                image_path=img_dir / fname,
+                alpha_configs=alpha_configs,
+                decoder_methods=decoders,
+                genuine_keys=genuine_keys,
+                forged_keys=forged_keys,
+                attacks=FINAL_EVAL_ATTACKS,
+                attack_seed=attack_seed,
+                threshold_pnc=threshold_pnc,
+            )
+            atomic_write_json(checkpoint_dir / f"patient_{pid:08d}.json", res)
+            all_patient_outputs.append(res)
+            done_cnt += 1
+            elapsed = time.perf_counter() - t_cohort_start
+            print(
+                f"[{done_cnt}/{len(patient_records)}] patient={pid:08d} "
+                f"dt={res['total_patient_time_sec']:.2f}s elapsed={elapsed:.1f}s",
+                flush=True,
+            )
+
+    all_patient_outputs.sort(key=lambda r: int(r["patient_id"]))
 
     qual_df = pd.DataFrame([r for p in all_patient_outputs for r in p["quality_rows"]])
     metric_df = pd.DataFrame([r for p in all_patient_outputs for r in p["metric_rows"]])

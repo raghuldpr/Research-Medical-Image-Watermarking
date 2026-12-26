@@ -8,7 +8,7 @@ W_hat_{255, k} produced by non-blind PC-SVD extraction.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -104,13 +104,13 @@ def _band_bimodal_fisher_score(w_band: np.ndarray) -> float:
     return float(np.clip(score - 3.5, 0.0, 1e4))
 
 
-def fuse_per_band_watermarks(
+def fuse_per_band_batch(
     per_band_w255: Mapping[str, np.ndarray],
     alphas: Mapping[str, float],
-    method: FusionMethod = "equal",
+    methods: Sequence[FusionMethod],
     binary_threshold: float = 127.5,
-) -> tuple[np.ndarray, np.ndarray, dict[str, float], dict[str, float]]:
-    """Fuse per-band watermark matrices using a specified decoder fusion strategy."""
+) -> dict[FusionMethod, tuple[np.ndarray, np.ndarray, dict[str, float], dict[str, float]]]:
+    """Compute multiple fusion methods on one `per_band_w255` dict without redundant Fisher/shift work."""
     active = [b for b in SUBBAND_NAMES if b in per_band_w255]
     if not active:
         raise ValueError("per_band_w255 must contain at least one active sub-band.")
@@ -119,68 +119,94 @@ def fuse_per_band_watermarks(
     stack = np.stack(arrays, axis=0)  # (K, H, W)
     k_bands = len(active)
 
-    reliabilities = {b: _band_bimodal_fisher_score(per_band_w255[b]) for b in active}
+    reliabilities = {b: _band_bimodal_fisher_score(arrays[idx]) for idx, b in enumerate(active)}
     alpha_sq = np.array([float(alphas.get(b, 0.0)) ** 2 for b in active], dtype=np.float64)
     if np.sum(alpha_sq) <= 0.0:
         alpha_sq = np.ones(k_bands, dtype=np.float64)
 
-    if method == "equal":
-        weights = np.full(k_bands, 1.0 / k_bands, dtype=np.float64)
-        fused = np.mean(stack, axis=0)
-    elif method == "equal_centered":
-        weights = np.full(k_bands, 1.0 / k_bands, dtype=np.float64)
-        centered = [stack[idx] + (binary_threshold - float(np.mean(stack[idx]))) for idx in range(k_bands)]
-        fused = np.mean(np.stack(centered, axis=0), axis=0)
-    elif method == "alpha_sq":
-        weights = alpha_sq / np.sum(alpha_sq)
-        fused = np.tensordot(weights, stack, axes=(0, 0))
-    elif method == "median":
-        weights = np.full(k_bands, 1.0 / k_bands, dtype=np.float64)
-        fused = np.median(stack, axis=0)
-    elif method == "trimmed_mean":
-        weights = np.full(k_bands, 1.0 / k_bands, dtype=np.float64)
-        if k_bands >= 3:
-            # Trim min and max per pixel if 4 bands, or drop single largest outlier if 3 bands
-            sorted_s = np.sort(stack, axis=0)
-            fused = np.mean(sorted_s[1:-1], axis=0) if k_bands >= 4 else np.median(stack, axis=0)
-        else:
-            fused = np.mean(stack, axis=0)
-    elif method == "majority_vote":
-        weights = np.full(k_bands, 1.0 / k_bands, dtype=np.float64)
-        votes = np.sum(stack > binary_threshold, axis=0)
-        mean_tie = np.mean(stack, axis=0) > binary_threshold
-        maj = np.where(2 * votes == k_bands, mean_tie, votes > (0.5 * k_bands))
-        fused = maj.astype(np.float64) * (2.0 * binary_threshold)
-    elif method in SINGLE_BAND_METHODS:
-        target_band = method.removeprefix("single_")
-        if target_band not in active:
-            raise ValueError(f"Requested single band '{target_band}' is inactive for alphas={alphas}.")
-        weights = np.array([1.0 if b == target_band else 0.0 for b in active], dtype=np.float64)
-        fused = np.array(per_band_w255[target_band], dtype=np.float64, copy=True)
-    elif method in ("reliability_fisher", "reliability_fisher_centered"):
+    need_centered = any(m in ("equal_centered", "reliability_fisher_centered") for m in methods)
+    centered_stack = (
+        np.stack([stack[idx] + (binary_threshold - float(np.mean(stack[idx]))) for idx in range(k_bands)], axis=0)
+        if need_centered
+        else None
+    )
+    equal_weights = np.full(k_bands, 1.0 / k_bands, dtype=np.float64)
+    equal_w_map = {b: float(equal_weights[i]) for i, b in enumerate(active)}
+
+    fisher_weights: np.ndarray | None = None
+    fisher_w_map: dict[str, float] | None = None
+    if any(m in ("reliability_fisher", "reliability_fisher_centered") for m in methods):
         rel_vec = np.array([reliabilities[b] for b in active], dtype=np.float64)
         raw_w = alpha_sq * (rel_vec + 1e-3)
-        if float(np.sum(raw_w)) <= 0.0:
-            weights = alpha_sq / np.sum(alpha_sq)
-        else:
-            weights = raw_w / np.sum(raw_w)
+        fisher_weights = (alpha_sq / np.sum(alpha_sq)) if float(np.sum(raw_w)) <= 0.0 else (raw_w / np.sum(raw_w))
+        fisher_w_map = {b: float(fisher_weights[i]) for i, b in enumerate(active)}
 
-        if method == "reliability_fisher_centered":
-            # Align each band's midpoint to 127.5 to neutralize global DC contrast shifts
-            centered = []
-            for idx in range(k_bands):
-                arr = stack[idx]
-                shift = binary_threshold - float(np.mean(arr))
-                centered.append(arr + shift)
-            fused = np.tensordot(weights, np.stack(centered, axis=0), axes=(0, 0))
+    results: dict[FusionMethod, tuple[np.ndarray, np.ndarray, dict[str, float], dict[str, float]]] = {}
+    for method in methods:
+        if method in results:
+            continue
+        if method == "equal":
+            w_map = equal_w_map
+            fused = np.mean(stack, axis=0)
+        elif method == "equal_centered":
+            w_map = equal_w_map
+            assert centered_stack is not None
+            fused = np.mean(centered_stack, axis=0)
+        elif method == "alpha_sq":
+            w_arr = alpha_sq / np.sum(alpha_sq)
+            w_map = {b: float(w_arr[i]) for i, b in enumerate(active)}
+            fused = np.tensordot(w_arr, stack, axes=(0, 0))
+        elif method == "median":
+            w_map = equal_w_map
+            fused = np.median(stack, axis=0)
+        elif method == "trimmed_mean":
+            w_map = equal_w_map
+            if k_bands >= 3:
+                sorted_s = np.sort(stack, axis=0)
+                fused = np.mean(sorted_s[1:-1], axis=0) if k_bands >= 4 else np.median(stack, axis=0)
+            else:
+                fused = np.mean(stack, axis=0)
+        elif method == "majority_vote":
+            w_map = equal_w_map
+            votes = np.sum(stack > binary_threshold, axis=0)
+            mean_tie = np.mean(stack, axis=0) > binary_threshold
+            maj = np.where(2 * votes == k_bands, mean_tie, votes > (0.5 * k_bands))
+            fused = maj.astype(np.float64) * (2.0 * binary_threshold)
+        elif method in SINGLE_BAND_METHODS:
+            target_band = method.removeprefix("single_")
+            if target_band not in active:
+                raise ValueError(f"Requested single band '{target_band}' is inactive for alphas={alphas}.")
+            w_map = {b: (1.0 if b == target_band else 0.0) for b in active}
+            fused = np.array(per_band_w255[target_band], dtype=np.float64, copy=True)
+        elif method in ("reliability_fisher", "reliability_fisher_centered"):
+            assert fisher_weights is not None and fisher_w_map is not None
+            w_map = fisher_w_map
+            if method == "reliability_fisher_centered":
+                assert centered_stack is not None
+                fused = np.tensordot(fisher_weights, centered_stack, axes=(0, 0))
+            else:
+                fused = np.tensordot(fisher_weights, stack, axes=(0, 0))
         else:
-            fused = np.tensordot(weights, stack, axes=(0, 0))
-    else:
-        raise ValueError(f"Unknown fusion method: {method}")
+            raise ValueError(f"Unknown fusion method: {method}")
 
-    extracted_bin = (fused > binary_threshold).astype(np.float64)
-    weight_map = {b: float(weights[i]) for i, b in enumerate(active)}
-    return fused, extracted_bin, weight_map, reliabilities
+        extracted_bin = (fused > binary_threshold).astype(np.float64)
+        results[method] = (fused, extracted_bin, w_map, reliabilities)
+    return results
+
+
+def fuse_per_band_watermarks(
+    per_band_w255: Mapping[str, np.ndarray],
+    alphas: Mapping[str, float],
+    method: FusionMethod = "equal",
+    binary_threshold: float = 127.5,
+) -> tuple[np.ndarray, np.ndarray, dict[str, float], dict[str, float]]:
+    """Fuse per-band watermark matrices using a specified decoder fusion strategy."""
+    return fuse_per_band_batch(
+        per_band_w255,
+        alphas,
+        methods=(method,),
+        binary_threshold=binary_threshold,
+    )[method]
 
 
 def extract_watermark_fused(

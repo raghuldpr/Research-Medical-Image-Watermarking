@@ -12,6 +12,7 @@ from src.decoder_fusion import (
     FUSION_METHODS,
     SINGLE_BAND_METHODS,
     extract_watermark_fused,
+    fuse_per_band_batch,
     fuse_per_band_watermarks,
 )
 from src.embedding import embed_watermark, precompute_host_svd
@@ -83,6 +84,15 @@ def test_single_band_and_majority_vote_behavior() -> None:
         assert w_map[band] == pytest.approx(1.0)
         assert np.array_equal(fused_sb, per_band[band])
     assert set(ALL_DECODER_METHODS) == set(FUSION_METHODS) | set(DISCRETE_VOTE_METHODS) | set(SINGLE_BAND_METHODS)
+
+    batch = fuse_per_band_batch(per_band, alphas, methods=ALL_DECODER_METHODS)
+    for m in ALL_DECODER_METHODS:
+        f_ref, b_ref, w_ref, r_ref = fuse_per_band_watermarks(per_band, alphas, method=m)
+        f_b, b_b, w_b, r_b = batch[m]
+        assert np.array_equal(f_b, f_ref)
+        assert np.array_equal(b_b, b_ref)
+        assert w_b == w_ref
+        assert r_b == r_ref
 
 
 def test_reliability_fisher_downweights_pure_noise_band() -> None:
