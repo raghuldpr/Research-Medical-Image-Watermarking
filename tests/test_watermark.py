@@ -21,6 +21,11 @@ def test_binary_watermark_reproducible_and_binary() -> None:
     assert np.array_equal(w1, w2)
     assert set(np.unique(w1)).issubset({0.0, 1.0})
 
+    w_sparse = generate_binary_watermark((64, 64), seed=201, ones_prob=0.20)
+    w_dense = generate_binary_watermark((64, 64), seed=301, ones_prob=0.80)
+    assert 0.15 <= float(np.mean(w_sparse)) <= 0.25
+    assert 0.75 <= float(np.mean(w_dense)) <= 0.85
+
 
 def test_kronecker_expand_and_pool_exact_inverse() -> None:
     w_bin = generate_binary_watermark((64, 64), seed=42)

@@ -1,0 +1,803 @@
+{
+  "protocol_version": "final_eval_v1",
+  "frozen_before_fresh_patients": true,
+  "bounds_check": {
+    "original_bounds": [
+      [
+        0.003,
+        0.015
+      ],
+      [
+        0.003,
+        0.025
+      ],
+      [
+        0.003,
+        0.025
+      ],
+      [
+        0.003,
+        0.025
+      ]
+    ],
+    "widened_bounds": [
+      [
+        0.003,
+        0.035
+      ],
+      [
+        0.003,
+        0.035
+      ],
+      [
+        0.003,
+        0.035
+      ],
+      [
+        0.003,
+        0.035
+      ]
+    ],
+    "calibration_partition": "opt_images_only",
+    "opt_images": [
+      "00000089_000.png",
+      "00000121_007.png",
+      "00000583_047.png",
+      "00000731_005.png"
+    ],
+    "nfe_per_run": 1200,
+    "seeds": [
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51
+    ],
+    "pso_selection_rule": "highest_objective_on_opt_images_across_10_seeds",
+    "winning_seed": 50,
+    "winning_opt_objective": 0.6307308636093352,
+    "winning_opt_psnr_mean": 41.42643738963917,
+    "winning_opt_ssim_mean": 0.9558865278959274,
+    "matched_fixed_alpha_opt_psnr_mean": 41.42643755827006
+  },
+  "alphas": {
+    "pso_alpha": [
+      0.01601260864351979,
+      0.010597462781419886,
+      0.01107797513259937,
+      0.009640964739061305
+    ],
+    "fixed_alpha": [
+      0.012114731943234801,
+      0.012114731943234801,
+      0.012114731943234801,
+      0.012114731943234801
+    ]
+  },
+  "best_single_subband": "single_LL",
+  "single_band_opt_scores": {
+    "single_LL": 0.7651812936166911,
+    "single_LH": 0.5200270406841554,
+    "single_HL": 0.43769303534232584,
+    "single_HH": 0.3596631972649301
+  },
+  "decoder_ablation_methods": [
+    "equal",
+    "equal_centered",
+    "alpha_sq",
+    "single_LL",
+    "median",
+    "trimmed_mean",
+    "majority_vote",
+    "reliability_fisher",
+    "reliability_fisher_centered"
+  ],
+  "threshold_pnc": 0.5,
+  "attack_seed": 42,
+  "fresh_dataset": {
+    "source": "NIH ChestX-ray14 official Box images_001.tar.gz",
+    "nih_url": "https://nihcc.box.com/shared/static/vfk49d74nhbxq3nqjg0900w5nvkorp5c.gz",
+    "n_patients": 100,
+    "images_per_patient": 1,
+    "selection_seed": 2026,
+    "excluded_pilot_patient_ids": [
+      89,
+      116,
+      121,
+      245,
+      459,
+      583,
+      631,
+      731,
+      811,
+      830,
+      869,
+      911,
+      949,
+      1057,
+      1075,
+      1088,
+      1151,
+      1213,
+      1232,
+      1286
+    ]
+  },
+  "key_suite": {
+    "watermark_shape": [
+      64,
+      64
+    ],
+    "n_genuine_keys": 20,
+    "n_forged_keys": 20,
+    "genuine_keys": [
+      {
+        "key_id": "g00_bal_s42",
+        "seed": 42,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.4970703125
+      },
+      {
+        "key_id": "g01_bal_s101",
+        "seed": 101,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.480712890625
+      },
+      {
+        "key_id": "g02_bal_s102",
+        "seed": 102,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.509033203125
+      },
+      {
+        "key_id": "g03_bal_s103",
+        "seed": 103,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.51318359375
+      },
+      {
+        "key_id": "g04_bal_s104",
+        "seed": 104,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.499755859375
+      },
+      {
+        "key_id": "g05_bal_s105",
+        "seed": 105,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.492919921875
+      },
+      {
+        "key_id": "g06_bal_s106",
+        "seed": 106,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.511962890625
+      },
+      {
+        "key_id": "g07_bal_s107",
+        "seed": 107,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.501220703125
+      },
+      {
+        "key_id": "g08_bal_s108",
+        "seed": 108,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.505859375
+      },
+      {
+        "key_id": "g09_bal_s109",
+        "seed": 109,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.5
+      },
+      {
+        "key_id": "g10_p20_s201",
+        "seed": 201,
+        "ones_prob": 0.2,
+        "balance_group": "sparse_20",
+        "actual_ones_frac": 0.1943359375
+      },
+      {
+        "key_id": "g11_p20_s202",
+        "seed": 202,
+        "ones_prob": 0.2,
+        "balance_group": "sparse_20",
+        "actual_ones_frac": 0.190185546875
+      },
+      {
+        "key_id": "g12_p20_s203",
+        "seed": 203,
+        "ones_prob": 0.2,
+        "balance_group": "sparse_20",
+        "actual_ones_frac": 0.194580078125
+      },
+      {
+        "key_id": "g13_p20_s204",
+        "seed": 204,
+        "ones_prob": 0.2,
+        "balance_group": "sparse_20",
+        "actual_ones_frac": 0.20263671875
+      },
+      {
+        "key_id": "g14_p20_s205",
+        "seed": 205,
+        "ones_prob": 0.2,
+        "balance_group": "sparse_20",
+        "actual_ones_frac": 0.20703125
+      },
+      {
+        "key_id": "g15_p80_s301",
+        "seed": 301,
+        "ones_prob": 0.8,
+        "balance_group": "dense_80",
+        "actual_ones_frac": 0.794189453125
+      },
+      {
+        "key_id": "g16_p80_s302",
+        "seed": 302,
+        "ones_prob": 0.8,
+        "balance_group": "dense_80",
+        "actual_ones_frac": 0.801513671875
+      },
+      {
+        "key_id": "g17_p80_s303",
+        "seed": 303,
+        "ones_prob": 0.8,
+        "balance_group": "dense_80",
+        "actual_ones_frac": 0.806640625
+      },
+      {
+        "key_id": "g18_p80_s304",
+        "seed": 304,
+        "ones_prob": 0.8,
+        "balance_group": "dense_80",
+        "actual_ones_frac": 0.8076171875
+      },
+      {
+        "key_id": "g19_p80_s305",
+        "seed": 305,
+        "ones_prob": 0.8,
+        "balance_group": "dense_80",
+        "actual_ones_frac": 0.807861328125
+      }
+    ],
+    "forged_keys": [
+      {
+        "key_id": "f00_bal_s5001",
+        "seed": 5001,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.48974609375
+      },
+      {
+        "key_id": "f01_bal_s5002",
+        "seed": 5002,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.49560546875
+      },
+      {
+        "key_id": "f02_bal_s5003",
+        "seed": 5003,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.505615234375
+      },
+      {
+        "key_id": "f03_bal_s5004",
+        "seed": 5004,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.49658203125
+      },
+      {
+        "key_id": "f04_bal_s5005",
+        "seed": 5005,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.500244140625
+      },
+      {
+        "key_id": "f05_bal_s5006",
+        "seed": 5006,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.492431640625
+      },
+      {
+        "key_id": "f06_bal_s5007",
+        "seed": 5007,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.497802734375
+      },
+      {
+        "key_id": "f07_bal_s5008",
+        "seed": 5008,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.506103515625
+      },
+      {
+        "key_id": "f08_bal_s5009",
+        "seed": 5009,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.497314453125
+      },
+      {
+        "key_id": "f09_bal_s5010",
+        "seed": 5010,
+        "ones_prob": 0.5,
+        "balance_group": "balanced",
+        "actual_ones_frac": 0.497802734375
+      },
+      {
+        "key_id": "f10_p20_s5011",
+        "seed": 5011,
+        "ones_prob": 0.2,
+        "balance_group": "sparse_20",
+        "actual_ones_frac": 0.208251953125
+      },
+      {
+        "key_id": "f11_p20_s5012",
+        "seed": 5012,
+        "ones_prob": 0.2,
+        "balance_group": "sparse_20",
+        "actual_ones_frac": 0.201904296875
+      },
+      {
+        "key_id": "f12_p20_s5013",
+        "seed": 5013,
+        "ones_prob": 0.2,
+        "balance_group": "sparse_20",
+        "actual_ones_frac": 0.19873046875
+      },
+      {
+        "key_id": "f13_p20_s5014",
+        "seed": 5014,
+        "ones_prob": 0.2,
+        "balance_group": "sparse_20",
+        "actual_ones_frac": 0.192626953125
+      },
+      {
+        "key_id": "f14_p20_s5015",
+        "seed": 5015,
+        "ones_prob": 0.2,
+        "balance_group": "sparse_20",
+        "actual_ones_frac": 0.20263671875
+      },
+      {
+        "key_id": "f15_p80_s5016",
+        "seed": 5016,
+        "ones_prob": 0.8,
+        "balance_group": "dense_80",
+        "actual_ones_frac": 0.80517578125
+      },
+      {
+        "key_id": "f16_p80_s5017",
+        "seed": 5017,
+        "ones_prob": 0.8,
+        "balance_group": "dense_80",
+        "actual_ones_frac": 0.807861328125
+      },
+      {
+        "key_id": "f17_p80_s5018",
+        "seed": 5018,
+        "ones_prob": 0.8,
+        "balance_group": "dense_80",
+        "actual_ones_frac": 0.783935546875
+      },
+      {
+        "key_id": "f18_p80_s5019",
+        "seed": 5019,
+        "ones_prob": 0.8,
+        "balance_group": "dense_80",
+        "actual_ones_frac": 0.81005859375
+      },
+      {
+        "key_id": "f19_p80_s5020",
+        "seed": 5020,
+        "ones_prob": 0.8,
+        "balance_group": "dense_80",
+        "actual_ones_frac": 0.8017578125
+      }
+    ],
+    "forged_eval_conditions": [
+      "clean",
+      "curve_jpeg_qf50",
+      "curve_gnoise_002",
+      "comb_jpeg50_gnoise002"
+    ]
+  },
+  "attack_suite": {
+    "curve_attacks": [
+      {
+        "name": "curve_jpeg_qf90",
+        "family": "jpeg",
+        "params": {
+          "quality": 90
+        }
+      },
+      {
+        "name": "curve_jpeg_qf70",
+        "family": "jpeg",
+        "params": {
+          "quality": 70
+        }
+      },
+      {
+        "name": "curve_jpeg_qf50",
+        "family": "jpeg",
+        "params": {
+          "quality": 50
+        }
+      },
+      {
+        "name": "curve_jpeg_qf30",
+        "family": "jpeg",
+        "params": {
+          "quality": 30
+        }
+      },
+      {
+        "name": "curve_jpeg_qf15",
+        "family": "jpeg",
+        "params": {
+          "quality": 15
+        }
+      },
+      {
+        "name": "curve_gnoise_0005",
+        "family": "noise",
+        "params": {
+          "var": 0.0005
+        }
+      },
+      {
+        "name": "curve_gnoise_002",
+        "family": "noise",
+        "params": {
+          "var": 0.002
+        }
+      },
+      {
+        "name": "curve_gnoise_005",
+        "family": "noise",
+        "params": {
+          "var": 0.005
+        }
+      },
+      {
+        "name": "curve_gnoise_010",
+        "family": "noise",
+        "params": {
+          "var": 0.01
+        }
+      },
+      {
+        "name": "curve_gnoise_020",
+        "family": "noise",
+        "params": {
+          "var": 0.02
+        }
+      },
+      {
+        "name": "curve_gblur_04",
+        "family": "filter",
+        "params": {
+          "sigma": 0.4,
+          "ksize": 5
+        }
+      },
+      {
+        "name": "curve_gblur_08",
+        "family": "filter",
+        "params": {
+          "sigma": 0.8,
+          "ksize": 5
+        }
+      },
+      {
+        "name": "curve_gblur_12",
+        "family": "filter",
+        "params": {
+          "sigma": 1.2,
+          "ksize": 5
+        }
+      },
+      {
+        "name": "curve_gblur_16",
+        "family": "filter",
+        "params": {
+          "sigma": 1.6,
+          "ksize": 7
+        }
+      },
+      {
+        "name": "curve_gblur_20",
+        "family": "filter",
+        "params": {
+          "sigma": 2.0,
+          "ksize": 9
+        }
+      },
+      {
+        "name": "curve_crop_05",
+        "family": "crop",
+        "params": {
+          "fraction": 0.05,
+          "mode": "center"
+        }
+      },
+      {
+        "name": "curve_crop_10",
+        "family": "crop",
+        "params": {
+          "fraction": 0.1,
+          "mode": "center"
+        }
+      },
+      {
+        "name": "curve_crop_15",
+        "family": "crop",
+        "params": {
+          "fraction": 0.15,
+          "mode": "center"
+        }
+      },
+      {
+        "name": "curve_crop_20",
+        "family": "crop",
+        "params": {
+          "fraction": 0.2,
+          "mode": "center"
+        }
+      },
+      {
+        "name": "curve_crop_30",
+        "family": "crop",
+        "params": {
+          "fraction": 0.3,
+          "mode": "center"
+        }
+      },
+      {
+        "name": "curve_resize_90",
+        "family": "resize",
+        "params": {
+          "scale": 0.9,
+          "interp": "bilinear"
+        }
+      },
+      {
+        "name": "curve_resize_75",
+        "family": "resize",
+        "params": {
+          "scale": 0.75,
+          "interp": "bilinear"
+        }
+      },
+      {
+        "name": "curve_resize_50",
+        "family": "resize",
+        "params": {
+          "scale": 0.5,
+          "interp": "bilinear"
+        }
+      },
+      {
+        "name": "curve_resize_35",
+        "family": "resize",
+        "params": {
+          "scale": 0.35,
+          "interp": "bilinear"
+        }
+      },
+      {
+        "name": "curve_resize_25",
+        "family": "resize",
+        "params": {
+          "scale": 0.25,
+          "interp": "bilinear"
+        }
+      }
+    ],
+    "combined_attacks": [
+      {
+        "name": "comb_jpeg50_gnoise002",
+        "family": "compound",
+        "params": {
+          "steps": [
+            "curve_jpeg_qf50",
+            "curve_gnoise_002"
+          ]
+        }
+      },
+      {
+        "name": "comb_gblur08_jpeg50",
+        "family": "compound",
+        "params": {
+          "steps": [
+            "curve_gblur_08",
+            "curve_jpeg_qf50"
+          ]
+        }
+      },
+      {
+        "name": "comb_resize50_jpeg50",
+        "family": "compound",
+        "params": {
+          "steps": [
+            "curve_resize_50",
+            "curve_jpeg_qf50"
+          ]
+        }
+      },
+      {
+        "name": "comb_crop10_jpeg50",
+        "family": "compound",
+        "params": {
+          "steps": [
+            "curve_crop_10",
+            "curve_jpeg_qf50"
+          ]
+        }
+      },
+      {
+        "name": "comb_resize50_gnoise002",
+        "family": "compound",
+        "params": {
+          "steps": [
+            "curve_resize_50",
+            "curve_gnoise_002"
+          ]
+        }
+      }
+    ]
+  },
+  "statistics": {
+    "experimental_unit": "one_value_per_patient_per_arm_averaged_over_attacks_and_keys",
+    "paired_test": "wilcoxon_two_sided",
+    "multiple_testing_correction": "holm_bonferroni",
+    "confidence_interval": "bootstrap_5000_95ci",
+    "alpha": 0.05
+  },
+  "success_criteria": {
+    "fusion_min_pnc_gain": 0.05,
+    "fusion_required_comparisons": [
+      "B - A (Fusion on Fixed)",
+      "D - C (Fusion on PSO)"
+    ],
+    "pso_min_pnc_gain": 0.01,
+    "pso_required_comparisons": [
+      "C - A (PSO on Equal)",
+      "D - B (PSO on Fusion)"
+    ],
+    "require_holm_p_below": 0.05
+  },
+  "smoke_test": {
+    "images": [
+      {
+        "patient_id": 89,
+        "filename": "00000089_000.png",
+        "sha256": "f47b0dbd8b198c7f6fa98aa6fe19f0e18bf4c9bdedf19dd68b47864d22a636fd"
+      },
+      {
+        "patient_id": 121,
+        "filename": "00000121_007.png",
+        "sha256": "a7a58ec1f02b5c6c14f0182729285872d0f85b489c47ceb59e3e10cf20b33e95"
+      }
+    ],
+    "max_fast_vs_ref_diff": 1.39081635097682e-10,
+    "local_mean_patient_time_sec": 58.17060321650024,
+    "local_reference_arm_means": {
+      "fixed_alpha::alpha_sq": {
+        "patient_mean_pnc": 0.5290790995035608,
+        "patient_mean_ber": 0.30562255859375,
+        "patient_mean_det": 0.45999999999999996
+      },
+      "fixed_alpha::equal": {
+        "patient_mean_pnc": 0.5290790995035608,
+        "patient_mean_ber": 0.30562255859375,
+        "patient_mean_det": 0.45999999999999996
+      },
+      "fixed_alpha::equal_centered": {
+        "patient_mean_pnc": 0.5290790995035608,
+        "patient_mean_ber": 0.19653584798177082,
+        "patient_mean_det": 0.45999999999999996
+      },
+      "fixed_alpha::majority_vote": {
+        "patient_mean_pnc": 0.42388361918471745,
+        "patient_mean_ber": 0.29046264648437503,
+        "patient_mean_det": 0.39
+      },
+      "fixed_alpha::median": {
+        "patient_mean_pnc": 0.5493854022712762,
+        "patient_mean_ber": 0.29315022786458333,
+        "patient_mean_det": 0.5366666666666666
+      },
+      "fixed_alpha::reliability_fisher": {
+        "patient_mean_pnc": 0.640559788892326,
+        "patient_mean_ber": 0.20660786946614584,
+        "patient_mean_det": 0.6058333333333333
+      },
+      "fixed_alpha::reliability_fisher_centered": {
+        "patient_mean_pnc": 0.640559788892326,
+        "patient_mean_ber": 0.17487955729166665,
+        "patient_mean_det": 0.6058333333333333
+      },
+      "fixed_alpha::single_LL": {
+        "patient_mean_pnc": 0.5507882068951331,
+        "patient_mean_ber": 0.207940673828125,
+        "patient_mean_det": 0.5591666666666666
+      },
+      "fixed_alpha::trimmed_mean": {
+        "patient_mean_pnc": 0.5493854022712762,
+        "patient_mean_ber": 0.29315022786458333,
+        "patient_mean_det": 0.5366666666666666
+      },
+      "pso_alpha::alpha_sq": {
+        "patient_mean_pnc": 0.5899639812736468,
+        "patient_mean_ber": 0.27562337239583334,
+        "patient_mean_det": 0.6125
+      },
+      "pso_alpha::equal": {
+        "patient_mean_pnc": 0.5354097877533657,
+        "patient_mean_ber": 0.3051202392578125,
+        "patient_mean_det": 0.45333333333333337
+      },
+      "pso_alpha::equal_centered": {
+        "patient_mean_pnc": 0.5354097877533657,
+        "patient_mean_ber": 0.18721394856770834,
+        "patient_mean_det": 0.45333333333333337
+      },
+      "pso_alpha::majority_vote": {
+        "patient_mean_pnc": 0.41819307958252183,
+        "patient_mean_ber": 0.2935186767578125,
+        "patient_mean_det": 0.3825
+      },
+      "pso_alpha::median": {
+        "patient_mean_pnc": 0.5409792856673223,
+        "patient_mean_ber": 0.2947615559895833,
+        "patient_mean_det": 0.5316666666666666
+      },
+      "pso_alpha::reliability_fisher": {
+        "patient_mean_pnc": 0.6931092568376878,
+        "patient_mean_ber": 0.17748677571614585,
+        "patient_mean_det": 0.7033333333333334
+      },
+      "pso_alpha::reliability_fisher_centered": {
+        "patient_mean_pnc": 0.6931092568376878,
+        "patient_mean_ber": 0.15663289388020835,
+        "patient_mean_det": 0.7033333333333334
+      },
+      "pso_alpha::single_LL": {
+        "patient_mean_pnc": 0.6081009071335968,
+        "patient_mean_ber": 0.1803794352213542,
+        "patient_mean_det": 0.6491666666666667
+      },
+      "pso_alpha::trimmed_mean": {
+        "patient_mean_pnc": 0.5409792856673223,
+        "patient_mean_ber": 0.2947615559895833,
+        "patient_mean_det": 0.5316666666666666
+      }
+    }
+  }
+}

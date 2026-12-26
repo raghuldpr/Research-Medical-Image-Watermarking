@@ -23,12 +23,29 @@ class WatermarkPayload:
     svd_rank: int
 
 
-def generate_binary_watermark(shape: tuple[int, int] = (64, 64), seed: int = 42) -> np.ndarray:
-    """Generate a reproducible binary {0.0, 1.0} watermark matrix using a fixed seed."""
+def generate_binary_watermark(
+    shape: tuple[int, int] = (64, 64),
+    seed: int = 42,
+    ones_prob: float = 0.5,
+) -> np.ndarray:
+    """Generate a reproducible binary {0.0, 1.0} watermark matrix using a fixed seed.
+
+    When `ones_prob == 0.5`, uses `integers(0, 2)` for bit-exact backward compatibility
+    with baseline and optimization runs; otherwise draws Bernoulli(`ones_prob`) bits.
+    """
     if len(shape) != 2 or shape[0] <= 0 or shape[1] <= 0:
         raise ValueError(f"Watermark shape must be positive 2D, got {shape}")
+    prob = float(ones_prob)
+    if not (0.0 < prob < 1.0):
+        raise ValueError(f"ones_prob must be in (0, 1), got {ones_prob}")
     rng = np.random.default_rng(seed)
-    return rng.integers(0, 2, size=shape).astype(np.float64)
+    if prob == 0.5:
+        return rng.integers(0, 2, size=shape).astype(np.float64)
+    w = (rng.random(shape) < prob).astype(np.float64)
+    # Guard against degenerate all-zero or all-one matrices on very small test shapes
+    if float(np.min(w)) == float(np.max(w)):
+        w.flat[0] = 1.0 - w.flat[0]
+    return w
 
 
 def scale_watermark(w_bin: np.ndarray, scale: float = 255.0) -> np.ndarray:

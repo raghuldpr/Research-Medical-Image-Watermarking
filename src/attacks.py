@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 from scipy.signal import wiener as scipy_wiener
 
-AttackSplit = Literal["train", "val", "test", "geometric"]
+AttackSplit = Literal["train", "val", "test", "geometric", "curve", "combined"]
 
 
 @dataclass(frozen=True)
@@ -72,9 +72,57 @@ GEOMETRIC_TEST_ATTACKS: tuple[AttackSpec, ...] = (
     AttackSpec("translate_neg8_4", "geometric", "geometric", {"dx": -8.0, "dy": 4.0}, requires_registration=True),
 )
 
+FINAL_CURVE_ATTACKS: tuple[AttackSpec, ...] = (
+    # JPEG compression strength curve
+    AttackSpec("curve_jpeg_qf90", "jpeg", "curve", {"quality": 90}),
+    AttackSpec("curve_jpeg_qf70", "jpeg", "curve", {"quality": 70}),
+    AttackSpec("curve_jpeg_qf50", "jpeg", "curve", {"quality": 50}),
+    AttackSpec("curve_jpeg_qf30", "jpeg", "curve", {"quality": 30}),
+    AttackSpec("curve_jpeg_qf15", "jpeg", "curve", {"quality": 15}),
+    # Additive Gaussian noise strength curve
+    AttackSpec("curve_gnoise_0005", "noise", "curve", {"var": 0.0005}),
+    AttackSpec("curve_gnoise_002", "noise", "curve", {"var": 0.002}),
+    AttackSpec("curve_gnoise_005", "noise", "curve", {"var": 0.005}),
+    AttackSpec("curve_gnoise_010", "noise", "curve", {"var": 0.010}),
+    AttackSpec("curve_gnoise_020", "noise", "curve", {"var": 0.020}),
+    # Gaussian low-pass blur strength curve
+    AttackSpec("curve_gblur_04", "filter", "curve", {"sigma": 0.4, "ksize": 5}),
+    AttackSpec("curve_gblur_08", "filter", "curve", {"sigma": 0.8, "ksize": 5}),
+    AttackSpec("curve_gblur_12", "filter", "curve", {"sigma": 1.2, "ksize": 5}),
+    AttackSpec("curve_gblur_16", "filter", "curve", {"sigma": 1.6, "ksize": 7}),
+    AttackSpec("curve_gblur_20", "filter", "curve", {"sigma": 2.0, "ksize": 9}),
+    # Center cropping strength curve
+    AttackSpec("curve_crop_05", "crop", "curve", {"fraction": 0.05, "mode": "center"}),
+    AttackSpec("curve_crop_10", "crop", "curve", {"fraction": 0.10, "mode": "center"}),
+    AttackSpec("curve_crop_15", "crop", "curve", {"fraction": 0.15, "mode": "center"}),
+    AttackSpec("curve_crop_20", "crop", "curve", {"fraction": 0.20, "mode": "center"}),
+    AttackSpec("curve_crop_30", "crop", "curve", {"fraction": 0.30, "mode": "center"}),
+    # Bilinear down/up resizing strength curve
+    AttackSpec("curve_resize_90", "resize", "curve", {"scale": 0.90, "interp": "bilinear"}),
+    AttackSpec("curve_resize_75", "resize", "curve", {"scale": 0.75, "interp": "bilinear"}),
+    AttackSpec("curve_resize_50", "resize", "curve", {"scale": 0.50, "interp": "bilinear"}),
+    AttackSpec("curve_resize_35", "resize", "curve", {"scale": 0.35, "interp": "bilinear"}),
+    AttackSpec("curve_resize_25", "resize", "curve", {"scale": 0.25, "interp": "bilinear"}),
+)
+
+FINAL_COMBINED_ATTACKS: tuple[AttackSpec, ...] = (
+    AttackSpec("comb_jpeg50_gnoise002", "compound", "combined", {"steps": ("curve_jpeg_qf50", "curve_gnoise_002")}),
+    AttackSpec("comb_gblur08_jpeg50", "compound", "combined", {"steps": ("curve_gblur_08", "curve_jpeg_qf50")}),
+    AttackSpec("comb_resize50_jpeg50", "compound", "combined", {"steps": ("curve_resize_50", "curve_jpeg_qf50")}),
+    AttackSpec("comb_crop10_jpeg50", "compound", "combined", {"steps": ("curve_crop_10", "curve_jpeg_qf50")}),
+    AttackSpec("comb_resize50_gnoise002", "compound", "combined", {"steps": ("curve_resize_50", "curve_gnoise_002")}),
+)
+
 ALL_ATTACKS_BY_NAME: dict[str, AttackSpec] = {
     spec.name: spec
-    for spec in (*TRAINING_ATTACKS, *VALIDATION_ATTACKS, *TEST_ATTACKS, *GEOMETRIC_TEST_ATTACKS)
+    for spec in (
+        *TRAINING_ATTACKS,
+        *VALIDATION_ATTACKS,
+        *TEST_ATTACKS,
+        *GEOMETRIC_TEST_ATTACKS,
+        *FINAL_CURVE_ATTACKS,
+        *FINAL_COMBINED_ATTACKS,
+    )
 }
 
 
@@ -372,9 +420,28 @@ def apply_attack(
     p = attack.params
     name = attack.name
 
+    if attack.family == "compound":
+        steps = tuple(p["steps"])  # type: ignore[arg-type]
+        cur = _ensure_uint8(image_u8)
+        step_metas: list[dict[str, object]] = []
+        for idx, step_spec in enumerate(steps):
+            cur, step_meta = apply_attack(
+                cur,
+                step_spec,
+                host_u8=host_u8,
+                seed=seed + idx,
+                register_geometric=register_geometric,
+            )
+            step_metas.append(step_meta)
+        return cur, {
+            "attack_name": attack.name,
+            "family": attack.family,
+            "split": attack.split,
+            "steps": step_metas,
+        }
     if attack.family == "jpeg":
         distorted = jpeg_compression(image_u8, int(p["quality"]))
-    elif name.startswith("gaussian_noise"):
+    elif name.startswith(("gaussian_noise", "curve_gnoise")):
         distorted = gaussian_noise(image_u8, float(p["var"]), seed=seed)
     elif name.startswith("salt_pepper"):
         distorted = salt_and_pepper_noise(image_u8, float(p["density"]), seed=seed)
@@ -382,7 +449,7 @@ def apply_attack(
         distorted = speckle_noise(image_u8, float(p["var"]), seed=seed)
     elif name.startswith("median"):
         distorted = median_filter(image_u8, int(p["ksize"]))
-    elif name.startswith("gaussian_blur"):
+    elif name.startswith(("gaussian_blur", "curve_gblur")):
         distorted = gaussian_filter(image_u8, float(p["sigma"]), int(p["ksize"]))
     elif name.startswith("mean"):
         distorted = mean_filter(image_u8, int(p["ksize"]))

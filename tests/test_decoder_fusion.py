@@ -7,7 +7,10 @@ import pytest
 
 from src.attacks import jpeg_compression
 from src.decoder_fusion import (
+    ALL_DECODER_METHODS,
+    DISCRETE_VOTE_METHODS,
     FUSION_METHODS,
+    SINGLE_BAND_METHODS,
     extract_watermark_fused,
     fuse_per_band_watermarks,
 )
@@ -58,6 +61,28 @@ def test_all_fusion_methods_recover_clean_and_handle_corrupted_band() -> None:
 
     assert bers["reliability_fisher_centered"] < 0.15
     assert bers["reliability_fisher_centered"] <= bers["equal"]
+
+
+def test_single_band_and_majority_vote_behavior() -> None:
+    w_bin = generate_binary_watermark((32, 32), seed=11)
+    w_255 = w_bin * 255.0
+    per_band = {
+        "LL": w_255.copy(),
+        "LH": w_255.copy(),
+        "HL": w_255.copy(),
+        "HH": 255.0 - w_255,  # completely inverted noisy HH
+    }
+    alphas = {"LL": 0.015, "LH": 0.010, "HL": 0.010, "HH": 0.010}
+    fused_mv, bin_mv, _, _ = fuse_per_band_watermarks(per_band, alphas, method="majority_vote")
+    assert compute_ber(w_bin, bin_mv) == pytest.approx(0.0)
+    assert set(np.unique(fused_mv)).issubset({0.0, 255.0})
+
+    for m in SINGLE_BAND_METHODS:
+        fused_sb, _, w_map, _ = fuse_per_band_watermarks(per_band, alphas, method=m)
+        band = m.removeprefix("single_")
+        assert w_map[band] == pytest.approx(1.0)
+        assert np.array_equal(fused_sb, per_band[band])
+    assert set(ALL_DECODER_METHODS) == set(FUSION_METHODS) | set(DISCRETE_VOTE_METHODS) | set(SINGLE_BAND_METHODS)
 
 
 def test_reliability_fisher_downweights_pure_noise_band() -> None:
